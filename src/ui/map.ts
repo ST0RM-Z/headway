@@ -20,6 +20,11 @@ export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoo
     const canvas = document.createElement('canvas');
     if (!(canvas.getContext('webgl2') || canvas.getContext('webgl'))) return null;
     const [ml] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')]);
+    // The caller builds the element before it is attached; MapLibre needs a laid-out container.
+    for (let i = 0; i < 120 && (!el.isConnected || el.clientWidth === 0 || el.clientHeight === 0); i++) {
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    }
+    if (!el.isConnected || el.clientWidth === 0) return null;
     const map = new ml.Map({
       container: el,
       style: STYLE_URL,
@@ -36,6 +41,7 @@ export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoo
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('map timeout')), 15000);
       map.once('load', () => { clearTimeout(t); resolve(); });
+      requestAnimationFrame(() => map.resize());
       map.once('error', (e) => { if (!map.loaded()) { clearTimeout(t); reject(e.error ?? new Error('map error')); } });
     });
     map.addSource('user', { type: 'geojson', data: EMPTY as never });
