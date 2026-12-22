@@ -31,7 +31,7 @@ export default defineConfig({
       },
       workbox: {
         // The timetable is large; precache it so the app works fully offline after first load.
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,json}'],
+        globPatterns: ['**/*.{js,mjs,css,html,png,svg,webmanifest,json}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

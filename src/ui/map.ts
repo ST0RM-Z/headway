@@ -1,4 +1,5 @@
 import type { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Itinerary, LatLon, Timetable } from '../core/types.ts';
 
 /** Free vector tiles from OpenFreeMap (no key, usable in production). Attribution is shown on the map. */
@@ -25,6 +26,8 @@ export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoo
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
     }
     if (!el.isConnected || el.clientWidth === 0) return null;
+    // Bundled builds lose the worker file MapLibre looks for next to itself, so point it at the emitted asset.
+    ml.setWorkerUrl(new URL(workerUrl, location.href).href);
     const map = new ml.Map({
       container: el,
       style: STYLE_URL,
