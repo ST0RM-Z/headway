@@ -62,3 +62,7 @@ If a build has no real timetable, the app falls back to `public/demo/timetable.j
 - `frequencies.txt` is not supported; the data script stops with an error rather than silently skipping those trips.
 - The route sketch is a plain drawing, not a map. There is no free, licence-clean tile source wired in.
 - The GTFS has not been run through the official validator yet.
+
+## Live demo
+
+https://headway-two-sooty.vercel.app (demo timetable only).
