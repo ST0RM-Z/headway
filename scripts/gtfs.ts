@@ -1,4 +1,5 @@
 import type { WireTimetable } from '../src/core/wire.ts';
+import type { Mode } from '../src/core/types.ts';
 import { dayNumToYmd, ymdToDayNum } from '../src/core/time.ts';
 
 /** Minimal RFC 4180 CSV parser (quoted fields, escaped quotes, CRLF, BOM). */
@@ -115,12 +116,28 @@ export function buildWire(files: Files, opts: BuildOptions): { wire: WireTimetab
   // routes
   const routeIdx = new Map<string, number>();
   const wireRoutes: WireTimetable['routes'] = [];
-  const rc = { id: routesT.col('route_id'), short: routesT.col('route_short_name'), long: routesT.col('route_long_name') };
+  const rc = { id: routesT.col('route_id'), short: routesT.col('route_short_name'), long: routesT.col('route_long_name'), type: routesT.col('route_type'), agency: routesT.col('agency_id') };
+  // Agency names decide BRTS and metro when route_type alone cannot (Janmarg buses are type 3).
+  const agencyMode = new Map<string, Mode>();
+  if (files['agency.txt']) {
+    const aT = table('agency.txt', files['agency.txt'], []);
+    const ac = { id: aT.col('agency_id'), name: aT.col('agency_name') };
+    for (const a of aT.rows) {
+      const name = ac.name >= 0 ? (a[ac.name] as string) : '';
+      const m: Mode | null = /metro|mrts|rapid rail/i.test(name) ? 'metro' : /janmarg|brts|rapid transit/i.test(name) ? 'brts' : null;
+      if (m) agencyMode.set(ac.id >= 0 ? (a[ac.id] as string) : '', m);
+    }
+  }
+  const modeOf = (r: string[]): Mode => {
+    const type = rc.type >= 0 ? Number((r[rc.type] as string).trim()) : 3;
+    if (type === 0 || type === 1 || type === 2 || (type >= 400 && type < 500)) return 'metro'; // tram, subway, rail, metro (extended types)
+    return agencyMode.get(rc.agency >= 0 ? (r[rc.agency] as string) : '') ?? 'bus';
+  };
   for (const r of routesT.rows) {
     const id = r[rc.id] as string;
     if (routeIdx.has(id)) continue;
     routeIdx.set(id, wireRoutes.length);
-    wireRoutes.push([id, rc.short >= 0 ? (r[rc.short] as string).trim() : '', rc.long >= 0 ? (r[rc.long] as string).trim() : '']);
+    wireRoutes.push([id, rc.short >= 0 ? (r[rc.short] as string).trim() : '', rc.long >= 0 ? (r[rc.long] as string).trim() : '', modeOf(r)]);
   }
 
   // services

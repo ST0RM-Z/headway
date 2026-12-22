@@ -1,4 +1,4 @@
-import type { Pattern, Route, Service, Stop, Timetable } from './types.ts';
+import { MODES, type Mode, type Pattern, type Route, type Service, type Stop, type Timetable } from './types.ts';
 import { dayNumToYmd, ymdToDayNum } from './time.ts';
 
 /**
@@ -13,7 +13,7 @@ export type WireTimetable = {
   serviceEnd: string;
   sources: { name: string; url: string; licence: string }[];
   stops: [id: string, name: string, lat: number, lon: number][];
-  routes: [id: string, short: string, long: string][];
+  routes: [id: string, short: string, long: string, mode?: Mode][];
   services: { d: string; s: string; e: string }[];
   exceptions: Record<string, { add: number[]; remove: number[] }>;
   patterns: {
@@ -35,7 +35,7 @@ export function decodeTimetable(w: WireTimetable): Timetable {
     throw new Error('Unsupported or corrupt timetable file');
   }
   const stops: Stop[] = w.stops.map(([id, name, lat, lon]) => ({ id, name, lat, lon }));
-  const routes: Route[] = w.routes.map(([id, short, long]) => ({ id, short, long }));
+  const routes: Route[] = w.routes.map(([id, short, long, mode]) => ({ id, short, long, mode: MODES.includes(mode as Mode) ? (mode as Mode) : 'bus' }));
   const services: Service[] = w.services.map((s) => ({
     days: [...s.d].map((c) => c === '1'),
     start: ymdToDayNum(s.s),

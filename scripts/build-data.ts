@@ -20,7 +20,7 @@ const out = flag('out', 'public/data');
 const licence = flag('licence', 'none stated');
 
 const files: Files = {};
-for (const f of ['stops', 'routes', 'trips', 'stop_times', 'calendar', 'calendar_dates', 'frequencies']) {
+for (const f of ['agency', 'stops', 'routes', 'trips', 'stop_times', 'calendar', 'calendar_dates', 'frequencies']) {
   const p = join(dir, `${f}.txt`);
   if (existsSync(p)) files[`${f}.txt`] = readFileSync(p, 'utf8');
 }

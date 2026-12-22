@@ -1,7 +1,10 @@
 export type LatLon = { lat: number; lon: number };
 
 export type Stop = { id: string; name: string; lat: number; lon: number };
-export type Route = { id: string; short: string; long: string };
+export type Mode = 'bus' | 'brts' | 'metro';
+export const MODES: readonly Mode[] = ['bus', 'brts', 'metro'];
+export const MODE_LABEL: Record<Mode, string> = { bus: 'Bus', brts: 'BRTS', metro: 'Metro' };
+export type Route = { id: string; short: string; long: string; mode: Mode };
 
 /** All trips of one route with the same headsign and the same stop sequence. */
 export type Pattern = {
@@ -42,13 +45,15 @@ export type Timetable = {
   stopPatterns: Int32Array[];
 };
 
-export type Query = { from: LatLon; to: LatLon; departAt: number; maxTransfers?: number };
+/** `modes` limits which kinds of service may be used; omitted means all of them. */
+export type Query = { from: LatLon; to: LatLon; departAt: number; maxTransfers?: number; modes?: Mode[] };
 
 export type Leg =
   | { kind: 'walk'; from: LatLon; to: LatLon; seconds: number; fromStop?: number; toStop?: number }
   | {
       kind: 'ride';
       route: number;
+      mode: Mode;
       routeName: string;
       headsign: string;
       fromStop: number;
@@ -64,6 +69,7 @@ export type Itinerary = { legs: Leg[]; departs: number; arrives: number; transfe
 
 export type Departure = {
   route: number;
+  mode: Mode;
   routeName: string;
   headsign: string;
   /** Epoch seconds. */

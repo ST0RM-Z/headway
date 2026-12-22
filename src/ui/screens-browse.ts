@@ -1,7 +1,8 @@
 import { distanceMetres, formatClock, localParts, nextDepartures, nowEpoch, dayLabel, searchRoutes, searchStopIndices, routeLabel } from '../core/index.ts';
 import type { LatLon, Timetable } from '../core/types.ts';
 import { clear, debounce, h } from './dom.ts';
-import { badge, lookups, routeHref, stopHref } from './format.ts';
+import { badge, lookups, modesIn, routeHref, stopHref } from './format.ts';
+import { MODE_LABEL } from '../core/types.ts';
 import { onLeave } from './lifecycle.ts';
 import { lastKnownFix, locate } from './place.ts';
 
@@ -84,10 +85,15 @@ export function renderStop(tt: Timetable, id: string): HTMLElement {
 export function renderRoutes(tt: Timetable): HTMLElement {
   const list = h('ul', { class: 'list' });
   const input = h('input', { type: 'search', placeholder: 'Route number or name', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': 'Search routes' });
+  const modes = modesIn(tt);
+  const kind = h('select', { 'aria-label': 'Kind of transport', hidden: modes.length < 2, on: { change: () => fill() } },
+    h('option', { value: 'all' }, 'All kinds'), modes.map((m) => h('option', { value: m }, MODE_LABEL[m])));
   const fill = () => {
     clear(list);
     const text = input.value.trim();
-    const hits = text ? searchRoutes(tt, text, 40) : tt.routes.slice(0, 40).map((_, i) => i);
+    const only = kind.value;
+    const ok = (i: number) => only === 'all' || tt.routes[i]!.mode === only;
+    const hits = (text ? searchRoutes(tt, text, 400) : tt.routes.map((_, i) => i)).filter(ok).slice(0, 40);
     if (hits.length === 0) list.appendChild(h('li', { class: 'empty' }, 'No matching routes'));
     for (const i of hits) {
       const r = tt.routes[i]!;
@@ -96,7 +102,7 @@ export function renderRoutes(tt: Timetable): HTMLElement {
   };
   input.addEventListener('input', debounce(fill, 250));
   fill();
-  return h('section', { class: 'card' }, input, list);
+  return h('section', { class: 'card' }, input, h('div', { class: 'row' }, kind), list);
 }
 
 export function renderRoute(tt: Timetable, id: string): HTMLElement {

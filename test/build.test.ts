@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildWire, parseCsv, parseTime } from '../scripts/gtfs.ts';
 import { decodeTimetable } from '../src/core/wire.ts';
 import { dayNumToYmd, dayLabel, formatClock, formatDuration, formatWhen, localParts, parseClock, ymdToDayNum, weekday } from '../src/core/time.ts';
-import { at, files } from './fixture.ts';
+import { at, build as build0, files } from './fixture.ts';
 
 const src = [{ name: 't', url: 't', licence: 't' }];
 
@@ -68,6 +68,19 @@ describe('buildWire', () => {
     expect(r.dropped['unknown-route']).toBe(1);
     expect(r.dropped['unknown-service']).toBe(1);
     expect(r.dropped['unknown-stop']).toBe(1);
+  });
+});
+
+describe('route modes', () => {
+  it('defaults to bus, picks BRTS by agency name and metro by route type', () => {
+    const f = {
+      ...files,
+      'agency.txt': 'agency_id,agency_name\nA1,City Bus\nJ1,Janmarg BRTS\n',
+      'routes.txt': 'route_id,agency_id,route_short_name,route_long_name,route_type\nA,A1,101,x,3\nB,J1,202,y,3\nC,A1,303,z,1\n',
+    };
+    const tt = decodeTimetable(buildWire(f, { sources: src }).wire);
+    expect(tt.routes.map((r) => r.mode)).toEqual(['bus', 'brts', 'metro']);
+    expect(build0().routes.every((r) => r.mode === 'bus')).toBe(true);
   });
 });
 

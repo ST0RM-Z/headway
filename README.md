@@ -2,7 +2,7 @@
 
 Headway is an installable, offline-first bus trip planner for Ahmedabad (AMTS, Janmarg BRTS and GTSL). It is a PWA: open it in a phone browser, add it to the home screen, and it keeps working without a connection.
 
-- Plans trips with up to 3 transfers, with walking between stops.
+- Plans trips with up to 3 transfers, with walking between stops, across **AMTS buses, Janmarg BRTS and Metro**. Pick which kinds of transport to use.
 - Shows the next scheduled buses at any stop, and every route's stops.
 - Runs fully on the device. No server, no accounts, no tracking, no map tiles.
 - **Times are from the published schedule, not live positions.** The app says so and shows the date the schedule was built.
@@ -46,6 +46,14 @@ Build the data first, then build the app. Nothing is deployed from this repo aut
 | Screens (vanilla TypeScript, hash routing) | `src/ui/` |
 
 All times use Asia/Kolkata (fixed +05:30), whatever the phone's time zone is. Walking uses straight-line distance × 1.3 at 1.25 m/s, up to 400 m to a stop. On the real feed a trip search takes about 8 ms (p95 10 ms) on a computer; phones will be slower but well under a second.
+
+## Modes
+
+Each route is tagged `bus`, `brts` or `metro` when the data is built: GTFS `route_type` 0/1/2 means metro, and an agency name containing "Janmarg" or "BRTS" means BRTS. The mode chips only appear for modes the timetable actually contains. The current Ahmedabad feed has AMTS and Janmarg (and GTSL buses) but **no metro**; add a metro GTFS (or a hand-made one) to the same folder before running `npm run data`.
+
+## Demo data
+
+If a build has no real timetable, the app falls back to `public/demo/timetable.json`: 8 made-up lines (buses, BRTS and metro) using real area names, clearly labelled "Demo data" in the app. Regenerate with `npm run demo`.
 
 ## Known limits
 

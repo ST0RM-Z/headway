@@ -1,4 +1,4 @@
-import type { Departure, Itinerary, LatLon, Leg, Pattern, Query, Timetable } from './types.ts';
+import type { Departure, Itinerary, LatLon, Leg, Mode, Pattern, Query, Route, Timetable } from './types.ts';
 import { DETOUR_FACTOR, WALK_RADIUS_M, WALK_SPEED_MPS, distanceMetres, walkSeconds } from './geo.ts';
 import { localParts, midnightEpoch, weekday } from './time.ts';
 
@@ -190,6 +190,13 @@ export function planTrip(tt: Timetable, q: Query): Itinerary[] {
   const prep = prepare(tt);
   const maxTransfers = Number.isFinite(q.maxTransfers) ? Math.min(6, Math.max(0, Math.floor(q.maxTransfers as number))) : DEFAULT_MAX_TRANSFERS;
 
+  // Routes whose mode the person switched off are skipped everywhere in the scan.
+  let blocked: Uint8Array | null = null;
+  if (q.modes) {
+    const on = new Set<Mode>(q.modes);
+    if (tt.routes.some((r) => !on.has(r.mode))) blocked = Uint8Array.from(tt.routes, (r) => (on.has(r.mode) ? 0 : 1));
+  }
+
   const access = stopsNear(tt, prep, q.from, WALK_RADIUS_M, MAX_NEAR_STOPS);
   if (!access.length) throw new NoNearbyStopsError('from');
   const egress = stopsNear(tt, prep, q.to, WALK_RADIUS_M, MAX_NEAR_STOPS);
@@ -273,6 +280,7 @@ export function planTrip(tt: Timetable, q: Query): Itinerary[] {
       const startPos = qPos[pi] as number;
       qPos[pi] = -1;
       const p = tt.patterns[pi] as Pattern;
+      if (blocked && blocked[p.route]) continue;
       const n = p.stops.length;
       const v = virtualFor(tt, prep, pi, dayNum);
       if (v.count === 0) continue;
@@ -434,6 +442,7 @@ function reconstruct(
     legs.push({
       kind: 'ride',
       route: p.route,
+      mode: (tt.routes[p.route] as Route).mode,
       routeName: routeLabel(tt, p.route),
       headsign: p.headsign,
       fromStop: p.stops[from] as number,
@@ -482,7 +491,7 @@ export function nextDepartures(tt: Timetable, stop: number, after: number, limit
       let at = boardTrip(p, v, pos, t);
       for (let c = 0; at >= 0 && at < v.count && c < limit; at++, c++) {
         const d = (p.dep[(v.trip[at] as number) * n + pos] as number) + (v.shift[at] as number);
-        cand.push({ route: p.route, routeName: name, headsign: p.headsign, departs: midnight + d, pattern: pi });
+        cand.push({ route: p.route, mode: (tt.routes[p.route] as Route).mode, routeName: name, headsign: p.headsign, departs: midnight + d, pattern: pi });
       }
     } else {
       const ds: number[] = [];
@@ -491,7 +500,7 @@ export function nextDepartures(tt: Timetable, stop: number, after: number, limit
         if (d >= t) ds.push(d);
       }
       ds.sort((a, b) => a - b);
-      for (const d of ds.slice(0, limit)) cand.push({ route: p.route, routeName: name, headsign: p.headsign, departs: midnight + d, pattern: pi });
+      for (const d of ds.slice(0, limit)) cand.push({ route: p.route, mode: (tt.routes[p.route] as Route).mode, routeName: name, headsign: p.headsign, departs: midnight + d, pattern: pi });
     }
   }
   cand.sort((a, b) => a.departs - b.departs || a.routeName.localeCompare(b.routeName) || a.headsign.localeCompare(b.headsign));

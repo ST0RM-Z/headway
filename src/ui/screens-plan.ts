@@ -1,7 +1,8 @@
 import { NoNearbyStopsError, WALK_RADIUS_M, dayLabel, formatClock, formatDuration, isDayCovered, localParts, midnightEpoch, nowEpoch, parseClock, planTrip, dayNumToYmd, ymdToDayNum } from '../core/index.ts';
 import type { Itinerary, Leg, Timetable } from '../core/types.ts';
 import { h } from './dom.ts';
-import { badge, routeColor, stopHref } from './format.ts';
+import { badge, modeChips, modesIn, parseModes, routeColor, stopHref } from './format.ts';
+import { MODE_LABEL, type Mode } from '../core/types.ts';
 import type { HashRoute } from './lifecycle.ts';
 import { decodePlace, encodePlace, placeLatLon, placePicker, type Place } from './place.ts';
 import { routePreview } from './preview.ts';
@@ -17,9 +18,13 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
       if (!date.value || sec === null) { error.textContent = 'Pick a date and time.'; return; }
       at = String(midnightEpoch(ymdToDayNum(date.value)) + sec);
     }
+    if (picked.size === 0) { error.textContent = 'Pick at least one kind of transport.'; return; }
     error.textContent = '';
-    location.hash = `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${at}`;
+    const m = picked.size === modesIn(tt).length ? '' : `&m=${[...picked].join(',')}`;
+    location.hash = `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${at}${m}`;
   };
+  const picked = new Set<Mode>(parseModes(tt, r.q.get('m')) ?? modesIn(tt));
+  const chips = modeChips(tt, picked, () => { error.textContent = ''; });
   const from_ = placePicker(tt, 'From', decodePlace(tt, r.q.get('f')), () => { error.textContent = ''; });
   const to_ = placePicker(tt, 'To', decodePlace(tt, r.q.get('t')), () => { error.textContent = ''; });
 
@@ -37,7 +42,7 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
 
   return h('form', { class: 'card', on: { submit: (e) => { e.preventDefault(); go(); } } },
     from_.el, h('div', { class: 'row end' }, swap), to_.el,
-    h('div', { class: 'row' }, mode), when,
+    h('div', { class: 'row' }, mode), when, chips,
     error,
     h('button', { class: 'btn primary', type: 'submit' }, 'Find trips'),
     h('p', { class: 'hint' }, `Bus times are from the published schedule. Walking is limited to about ${WALK_RADIUS_M} m to a stop.`),
@@ -50,22 +55,27 @@ function when(tt: Timetable, epoch: number, today: number): string {
 }
 
 export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
-  const back = h('a', { class: 'btn', href: '#/' }, 'Change search');
   const from = decodePlace(tt, r.q.get('f')), to = decodePlace(tt, r.q.get('t'));
+  // "Change search" returns to the form with the same places and transport choices filled in.
+  const keep = new URLSearchParams();
+  for (const k of ['f', 't', 'm']) { const v = r.q.get(k); if (v) keep.set(k, v); }
+  const back = h('a', { class: 'btn', href: `#/?${keep.toString()}` }, 'Change search');
   const atParam = r.q.get('at') ?? 'now';
   const departAt = atParam === 'now' ? nowEpoch() : Number(atParam);
   if (!from || !to || !Number.isFinite(departAt)) {
     return h('section', { class: 'card error' }, h('p', null, 'That search link is not valid or a stop has changed.'), back);
   }
   const a = placeLatLon(tt, from)!, b = placeLatLon(tt, to)!;
+  const modes = parseModes(tt, r.q.get('m'));
+  const mParam = modes ? `&m=${modes.join(',')}` : '';
   const today = localParts(nowEpoch()).dayNum;
   const head = h('div', { class: 'card' },
     h('p', { class: 'route-line' }, h('strong', null, from.name), ' → ', h('strong', null, to.name)),
-    h('p', { class: 'hint' }, atParam === 'now' ? 'Leaving now' : `Leaving ${when(tt, departAt, today)}`));
+    h('p', { class: 'hint' }, atParam === 'now' ? 'Leaving now' : `Leaving ${when(tt, departAt, today)}`, modes ? ` · ${modes.length ? modes.map((m) => MODE_LABEL[m]).join(', ') : 'walking only'}` : null));
 
   let list: Itinerary[];
   try {
-    list = planTrip(tt, { from: a, to: b, departAt });
+    list = planTrip(tt, { from: a, to: b, departAt, modes });
   } catch (e) {
     if (e instanceof NoNearbyStopsError) {
       const side = e.side === 'from' ? 'your start' : 'your destination';
@@ -80,12 +90,12 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
     const covered = isDayCovered(tt, localParts(departAt).dayNum);
     return h('div', null, head, h('section', { class: 'card' },
       h('p', null, covered ? 'No trips found for this time.' : 'The schedule does not cover this date.'),
-      h('p', { class: 'hint' }, covered ? 'Try another time. Buses may not run late at night.' : 'Pick a date inside the schedule.'), back));
+      h('p', { class: 'hint' }, covered ? (modes ? 'Try another time, or allow more kinds of transport.' : 'Try another time. Buses may not run late at night.') : 'Pick a date inside the schedule.'), back));
   }
   const later = list.reduce((m, i) => Math.max(m, i.departs), departAt) + 60;
   const nodes = list.map((it, i) => itineraryCard(tt, it, today, i === 0));
   return h('div', null, head, nodes,
-    h('div', { class: 'row' }, back, h('a', { class: 'btn', href: `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${later}` }, 'Later trips')),
+    h('div', { class: 'row' }, back, h('a', { class: 'btn', href: `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${later}${mParam}` }, 'Later trips')),
   );
 }
 
