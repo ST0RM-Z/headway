@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// Set BASE when deploying under a sub-path (e.g. GitHub Pages: BASE=/ahmedabad-transit-pwa/).
+// Set BASE when deploying under a sub-path (e.g. GitHub Pages: BASE=/headway/).
 const base = process.env.BASE ?? '/';
 
 export default defineConfig({
@@ -12,8 +12,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png'],
       manifest: {
-        name: 'Ahmedabad Transit',
-        short_name: 'AMD Transit',
+        name: 'Headway: Ahmedabad bus planner',
+        short_name: 'Headway',
         description: 'Offline bus trip planner for Ahmedabad (AMTS and BRTS). Scheduled times, not live.',
         lang: 'en-IN',
         start_url: base,

@@ -1,6 +1,6 @@
-# Ahmedabad Transit
+# Headway
 
-An installable, offline-first bus trip planner for Ahmedabad (AMTS, Janmarg BRTS and GTSL). It is a PWA: open it in a phone browser, add it to the home screen, and it keeps working without a connection.
+Headway is an installable, offline-first bus trip planner for Ahmedabad (AMTS, Janmarg BRTS and GTSL). It is a PWA: open it in a phone browser, add it to the home screen, and it keeps working without a connection.
 
 - Plans trips with up to 3 transfers, with walking between stops.
 - Shows the next scheduled buses at any stop, and every route's stops.
@@ -30,7 +30,7 @@ npm run bench      # routing speed on the real data (needs the data step first)
 Any static host works. The site is just `dist/`.
 
 ```bash
-BASE=/ahmedabad-transit-pwa/ npm run build   # only needed when serving from a sub-path
+BASE=/headway/ npm run build   # only needed when serving from a sub-path
 ```
 
 Build the data first, then build the app. Nothing is deployed from this repo automatically.

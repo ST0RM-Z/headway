@@ -25,7 +25,7 @@ const TABS: [string, string, string][] = [
 
 function shell(active: string, body: Node): HTMLElement {
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, h('h1', null, 'Ahmedabad Transit'), tt ? scheduleBanner(tt) : null),
+    h('header', { class: 'top' }, h('h1', null, 'Headway'), tt ? scheduleBanner(tt) : null),
     h('main', { id: 'main' }, body),
     h('nav', { class: 'tabs', 'aria-label': 'Sections' },
       TABS.map(([id, label, href]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, label))),
