@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# Real transit data is never committed (licence not yet recorded). See README.
+public/data/*
+!public/data/.gitkeep
+data-src/
+*.log
