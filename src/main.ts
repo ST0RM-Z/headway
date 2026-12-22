@@ -4,7 +4,8 @@ import { loadTimetable, DataMissingError } from './data.ts';
 import type { Timetable } from './core/types.ts';
 import { clear, h } from './ui/dom.ts';
 import { renderPlan, renderResults } from './ui/screens-plan.ts';
-import { renderStop, renderStops, renderRoute, renderRoutes } from './ui/screens-browse.ts';
+import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
+import { renderHome } from './ui/screens-home.ts';
 import { scheduleBanner } from './ui/banner.ts';
 import { runCleanup, type HashRoute } from './ui/lifecycle.ts';
 
@@ -17,18 +18,18 @@ function parseHash(): HashRoute {
   return { path: p.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs) };
 }
 
-const TABS: [string, string, string][] = [
-  ['plan', 'Plan', '#/'],
-  ['stops', 'Stops', '#/stops'],
-  ['routes', 'Routes', '#/routes'],
+const TABS: [string, string, string, string][] = [
+  ['home', 'Nearby', '#/', '📍'],
+  ['plan', 'Go', '#/go', '🧭'],
+  ['routes', 'Lines', '#/routes', '🚌'],
 ];
 
 function shell(active: string, body: Node): HTMLElement {
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, h('h1', null, 'Headway'), tt ? scheduleBanner(tt) : null),
+    h('header', { class: 'top' }, h('h1', null, h('span', { class: 'logo', 'aria-hidden': 'true' }, '◔'), 'headway'), tt ? scheduleBanner(tt) : null),
     h('main', { id: 'main' }, body),
     h('nav', { class: 'tabs', 'aria-label': 'Sections' },
-      TABS.map(([id, label, href]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, label))),
+      TABS.map(([id, label, href, icon]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, h('span', { class: 'ti', 'aria-hidden': 'true' }, icon), label))),
   );
 }
 
@@ -44,10 +45,10 @@ function render(): void {
   const r = parseHash();
   try {
     const [a, b] = r.path;
-    if (!a) show(shell('plan', renderPlan(tt, r)));
+    if (!a || a === 'stops') show(shell('home', renderHome(tt)));
+    else if (a === 'go') show(shell('plan', renderPlan(tt, r)));
     else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
-    else if (a === 'stops') show(shell('stops', renderStops(tt)));
-    else if (a === 'stop' && b) show(shell('stops', renderStop(tt, b)));
+    else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
     else if (a === 'route' && b) show(shell('routes', renderRoute(tt, b)));
     else show(shell('plan', notFound()));

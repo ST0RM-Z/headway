@@ -6,6 +6,8 @@ import { MODE_LABEL, type Mode } from '../core/types.ts';
 import type { HashRoute } from './lifecycle.ts';
 import { decodePlace, encodePlace, placeLatLon, placePicker, type Place } from './place.ts';
 import { routePreview } from './preview.ts';
+import { AHMEDABAD, createMap, drawItinerary } from './map.ts';
+import { onLeave } from './lifecycle.ts';
 
 export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   const error = h('p', { class: 'error-text', role: 'alert' });
@@ -59,7 +61,7 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
   // "Change search" returns to the form with the same places and transport choices filled in.
   const keep = new URLSearchParams();
   for (const k of ['f', 't', 'm']) { const v = r.q.get(k); if (v) keep.set(k, v); }
-  const back = h('a', { class: 'btn', href: `#/?${keep.toString()}` }, 'Change search');
+  const back = h('a', { class: 'btn', href: `#/go?${keep.toString()}` }, 'Change search');
   const atParam = r.q.get('at') ?? 'now';
   const departAt = atParam === 'now' ? nowEpoch() : Number(atParam);
   if (!from || !to || !Number.isFinite(departAt)) {
@@ -93,7 +95,8 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
       h('p', { class: 'hint' }, covered ? (modes ? 'Try another time, or allow more kinds of transport.' : 'Try another time. Buses may not run late at night.') : 'Pick a date inside the schedule.'), back));
   }
   const later = list.reduce((m, i) => Math.max(m, i.departs), departAt) + 60;
-  const nodes = list.map((it, i) => itineraryCard(tt, it, today, i === 0));
+  const fastest = Math.min(...list.map((i) => i.arrives));
+  const nodes = list.map((it, i) => itineraryCard(tt, it, today, i === 0, list.length > 1 && it.arrives === fastest && i === 0));
   return h('div', null, head, nodes,
     h('div', { class: 'row' }, back, h('a', { class: 'btn', href: `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${later}${mParam}` }, 'Later trips')),
   );
@@ -102,26 +105,58 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
 function legLine(tt: Timetable, l: Leg, today: number): HTMLElement {
   if (l.kind === 'walk') {
     const target = l.toStop !== undefined ? tt.stops[l.toStop]!.name : 'your destination';
-    return h('li', { class: 'leg walk' }, h('span', { class: 'icon' }, '🚶'), h('div', null, `Walk ${formatDuration(l.seconds)} to `, l.toStop !== undefined ? h('a', { href: stopHref(tt.stops[l.toStop]!.id) }, target) : target));
+    return h('li', { class: 'leg walk' }, h('span', { class: 'icon', 'aria-hidden': 'true' }, '🚶'), h('div', null, `Walk ${formatDuration(l.seconds)} to `, l.toStop !== undefined ? h('a', { href: stopHref(tt.stops[l.toStop]!.id) }, target) : target));
   }
   const from = tt.stops[l.fromStop]!, to = tt.stops[l.toStop]!;
   const n = l.stops.length - 1;
-  return h('li', { class: 'leg ride' }, badge(tt, l.route), h('div', null,
-    h('div', null, `${when(tt, l.departs, today)} · board at `, h('a', { href: stopHref(from.id) }, from.name)),
-    h('div', { class: 'hint' }, `towards ${l.headsign || 'terminus'} · ${n} stop${n === 1 ? '' : 's'}`),
-    h('div', null, `${when(tt, l.arrives, today)} · get off at `, h('a', { href: stopHref(to.id) }, to.name))));
+  return h('li', { class: 'leg ride', style: `--ride:${routeColor(tt, l.route)}` }, h('div', { class: 'rail' }), h('div', { class: 'body' },
+    h('div', { class: 'row tight' }, badge(tt, l.route), h('span', { class: 'hint' }, `towards ${l.headsign || 'terminus'}`)),
+    h('div', { class: 'stop' }, h('strong', null, when(tt, l.departs, today)), ' ', h('a', { href: stopHref(from.id) }, from.name)),
+    h('div', { class: 'hint' }, `${n} stop${n === 1 ? '' : 's'} · ${formatDuration(l.arrives - l.departs)}`),
+    h('div', { class: 'stop' }, h('strong', null, when(tt, l.arrives, today)), ' ', h('a', { href: stopHref(to.id) }, to.name))));
 }
 
-function itineraryCard(tt: Timetable, it: Itinerary, today: number, open: boolean): HTMLElement {
+/** A map for one itinerary, created when its card is opened. Falls back to a plain sketch if maps cannot load. */
+function tripMap(tt: Timetable, it: Itinerary): { box: HTMLElement; mount: () => void } {
+  const box = h('div', { class: 'tripmap' });
+  let started = false;
+  const mount = () => {
+    if (started) return;
+    started = true;
+    let left = false;
+    onLeave(() => { left = true; });
+    void createMap(box, AHMEDABAD, 12).then((v) => {
+      if (left) { v?.destroy(); return; }
+      if (!v) { box.replaceWith(routePreview(tt, it, (r) => routeColor(tt, r))); return; }
+      onLeave(v.destroy);
+      drawItinerary(v, tt, it, (r) => routeColor(tt, r));
+    });
+  };
+  return { box, mount };
+}
+
+function itineraryCard(tt: Timetable, it: Itinerary, today: number, open: boolean, best: boolean): HTMLElement {
   const rides = it.legs.filter((l) => l.kind === 'ride');
   const walkOnly = rides.length === 0;
+  const now = nowEpoch();
+  const inMin = Math.round((it.departs - now) / 60);
+  const chain: Node[] = [];
+  it.legs.forEach((l, i) => {
+    if (i > 0) chain.push(h('span', { class: 'sep', 'aria-hidden': 'true' }, '›'));
+    chain.push(l.kind === 'walk' ? h('span', { class: 'walkchip' }, `🚶 ${Math.max(1, Math.round(l.seconds / 60))}`) : badge(tt, l.route));
+  });
   const summary = h('summary', null,
-    h('div', { class: 'times' }, `${when(tt, it.departs, today)} → ${when(tt, it.arrives, today)}`, h('span', { class: 'dur' }, formatDuration(it.arrives - it.departs))),
-    h('div', { class: 'chips' }, walkOnly ? h('span', { class: 'hint' }, 'Walk only') : rides.map((l) => (l.kind === 'ride' ? badge(tt, l.route) : null)),
-      !walkOnly ? h('span', { class: 'hint' }, it.transfers === 0 ? 'Direct' : `${it.transfers} transfer${it.transfers === 1 ? '' : 's'}`) : null));
+    h('div', { class: 'top' },
+      h('div', null, best ? h('span', { class: 'tag' }, 'Fastest') : null, h('div', { class: 'big' }, formatDuration(it.arrives - it.departs))),
+      h('div', { class: 'right' }, h('div', { class: 'leave' }, inMin <= 0 ? 'Leave now' : inMin < 60 ? `Leave in ${inMin} min` : `Leave ${when(tt, it.departs, today)}`),
+        h('div', { class: 'hint' }, `${when(tt, it.departs, today)} → ${when(tt, it.arrives, today)}`))),
+    h('div', { class: 'chain' }, chain),
+    h('div', { class: 'hint' }, walkOnly ? 'Walk only' : it.transfers === 0 ? 'Direct' : `${it.transfers} transfer${it.transfers === 1 ? '' : 's'}`));
+  const { box, mount } = tripMap(tt, it);
   const details = h('details', { class: 'card it', open }, summary,
-    h('ol', { class: 'legs' }, it.legs.map((l) => legLine(tt, l, today))),
-    routePreview(tt, it, (route) => routeColor(tt, route)),
-    h('p', { class: 'hint' }, 'Sketch is not to scale.'));
+    walkOnly ? null : box, h('ol', { class: 'legs' }, it.legs.map((l) => legLine(tt, l, today))));
+  if (walkOnly) box.remove();
+  details.addEventListener('toggle', () => { if (details.open && !walkOnly) mount(); });
+  if (open && !walkOnly) setTimeout(mount, 30);
   return details;
 }

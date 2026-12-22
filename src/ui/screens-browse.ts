@@ -1,54 +1,19 @@
 import { distanceMetres, formatClock, localParts, nextDepartures, nowEpoch, dayLabel, searchRoutes, searchStopIndices, routeLabel } from '../core/index.ts';
 import type { LatLon, Timetable } from '../core/types.ts';
 import { clear, debounce, h } from './dom.ts';
+import { addStops, createMap, fit } from './map.ts';
+import { isSaved, toggleSaved } from './saved.ts';
 import { badge, lookups, modesIn, routeHref, stopHref } from './format.ts';
 import { MODE_LABEL } from '../core/types.ts';
 import { onLeave } from './lifecycle.ts';
-import { lastKnownFix, locate } from './place.ts';
 
 function notFound(what: string, href: string): HTMLElement {
   return h('section', { class: 'card error' }, h('p', null, `${what} not found. The schedule may have changed.`), h('a', { class: 'btn', href }, 'Back'));
 }
 
-function stopRow(tt: Timetable, idx: number, extra?: string): HTMLElement {
+function stopRow(tt: Timetable, idx: number): HTMLElement {
   const s = tt.stops[idx]!;
-  return h('li', null, h('a', { href: stopHref(s.id) }, h('span', null, s.name), extra ? h('span', { class: 'hint' }, extra) : null));
-}
-
-export function renderStops(tt: Timetable): HTMLElement {
-  const list = h('ul', { class: 'list' });
-  const note = h('p', { class: 'hint', role: 'status' });
-  const input = h('input', { type: 'search', placeholder: 'Search stops', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': 'Search stops' });
-
-  const fill = (items: HTMLElement[], empty: string) => {
-    clear(list);
-    if (items.length === 0) list.appendChild(h('li', { class: 'empty' }, empty));
-    else for (const i of items) list.appendChild(i);
-  };
-  const search = debounce(() => {
-    const text = input.value.trim();
-    if (!text) return fill([], 'Type a stop name, or use your location.');
-    fill(searchStopIndices(tt, text, 30, lastKnownFix() ?? undefined).map((h_) => stopRow(tt, h_.index)), 'No matching stops');
-  }, 250);
-  input.addEventListener('input', search);
-
-  const near = h('button', { class: 'chip', type: 'button', on: { click: async () => {
-    note.textContent = 'Finding you…';
-    const r = await locate();
-    if (!r.ok) { note.textContent = r.reason; return; }
-    note.textContent = '';
-    input.value = '';
-    fill(nearest(tt, r.at, 12).map(({ index, m }) => stopRow(tt, index, m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`)), 'No stops nearby.');
-  } } }, 'Stops near me');
-
-  fill([], 'Type a stop name, or use your location.');
-  return h('section', { class: 'card' }, input, h('div', { class: 'row' }, near), note, list);
-}
-
-function nearest(tt: Timetable, at: LatLon, n: number): { index: number; m: number }[] {
-  const all = tt.stops.map((s, index) => ({ index, m: distanceMetres(at, s) }));
-  all.sort((a, b) => a.m - b.m);
-  return all.slice(0, n);
+  return h('li', null, h('a', { href: stopHref(s.id) }, h('span', null, s.name)));
 }
 
 export function renderStop(tt: Timetable, id: string): HTMLElement {
@@ -76,9 +41,24 @@ export function renderStop(tt: Timetable, id: string): HTMLElement {
   const timer = setInterval(draw, 30000);
   onLeave(() => clearInterval(timer));
   const enc = encodeURIComponent(`s:${stop.id}`);
-  return h('div', null,
-    h('section', { class: 'card' }, h('h2', null, stop.name),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: `#/?f=${enc}` }, 'Directions from here'), h('a', { class: 'btn', href: `#/?t=${enc}` }, 'Directions to here'))),
+  const mapEl = h('div', { class: 'stopmap' });
+  let left = false;
+  onLeave(() => { left = true; });
+  void createMap(mapEl, stop, 15.5).then((v) => {
+    if (!v) { mapEl.remove(); return; }
+    if (left) { v.destroy(); return; }
+    onLeave(v.destroy);
+    addStops(v, tt, (id) => { location.hash = stopHref(id).slice(1); }, stop.id);
+    fit(v, [stop], 0);
+  });
+  const star = h('button', { class: 'star', type: 'button', 'aria-pressed': isSaved(stop.id), 'aria-label': 'Save this stop', on: { click: () => {
+    const on = toggleSaved(stop.id);
+    star.setAttribute('aria-pressed', String(on));
+    star.textContent = on ? '★ Saved' : '☆ Save';
+  } } }, isSaved(stop.id) ? '★ Saved' : '☆ Save');
+  return h('div', null, mapEl,
+    h('section', { class: 'card pull' }, h('div', { class: 'row between' }, h('h2', null, stop.name), star),
+      h('div', { class: 'row' }, h('a', { class: 'btn', href: `#/go?f=${enc}` }, 'Directions from here'), h('a', { class: 'btn', href: `#/go?t=${enc}` }, 'Directions to here'))),
     h('section', { class: 'card' }, h('h3', null, 'Next buses'), board, stamp));
 }
 

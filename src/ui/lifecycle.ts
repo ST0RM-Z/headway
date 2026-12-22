@@ -1,12 +1,13 @@
-let cleanup: (() => void) | null = null;
+const cleanups: (() => void)[] = [];
 
-/** A screen registers a cleanup (e.g. clearing a refresh timer); it runs when the route changes. */
+/** A screen registers cleanups (timers, maps); they all run when the route changes. */
 export function onLeave(fn: () => void): void {
-  cleanup = fn;
+  cleanups.push(fn);
 }
 export function runCleanup(): void {
-  cleanup?.();
-  cleanup = null;
+  for (const fn of cleanups.splice(0)) {
+    try { fn(); } catch { /* a failing cleanup must not block navigation */ }
+  }
 }
 
 export type HashRoute = { path: string[]; q: URLSearchParams };

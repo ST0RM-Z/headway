@@ -23,5 +23,8 @@
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
     "workbox-window": "^7.4.1"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.23.1"
   }
 }
