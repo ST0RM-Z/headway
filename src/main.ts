@@ -1,0 +1,106 @@
+import './styles.css';
+import { registerSW } from 'virtual:pwa-register';
+import { loadTimetable, DataMissingError } from './data.ts';
+import type { Timetable } from './core/types.ts';
+import { clear, h } from './ui/dom.ts';
+import { renderPlan, renderResults } from './ui/screens-plan.ts';
+import { renderStop, renderStops, renderRoute, renderRoutes } from './ui/screens-browse.ts';
+import { scheduleBanner } from './ui/banner.ts';
+import { runCleanup, type HashRoute } from './ui/lifecycle.ts';
+
+const app = document.getElementById('app')!;
+let tt: Timetable | null = null;
+
+function parseHash(): HashRoute {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [p = '', qs = ''] = raw.split('?');
+  return { path: p.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs) };
+}
+
+const TABS: [string, string, string][] = [
+  ['plan', 'Plan', '#/'],
+  ['stops', 'Stops', '#/stops'],
+  ['routes', 'Routes', '#/routes'],
+];
+
+function shell(active: string, body: Node): HTMLElement {
+  return h('div', { class: 'shell' },
+    h('header', { class: 'top' }, h('h1', null, 'Ahmedabad Transit'), tt ? scheduleBanner(tt) : null),
+    h('main', { id: 'main' }, body),
+    h('nav', { class: 'tabs', 'aria-label': 'Sections' },
+      TABS.map(([id, label, href]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, label))),
+  );
+}
+
+function show(el: Node): void {
+  clear(app);
+  app.appendChild(el);
+  window.scrollTo(0, 0);
+}
+
+function render(): void {
+  runCleanup();
+  if (!tt) return;
+  const r = parseHash();
+  try {
+    const [a, b] = r.path;
+    if (!a) show(shell('plan', renderPlan(tt, r)));
+    else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
+    else if (a === 'stops') show(shell('stops', renderStops(tt)));
+    else if (a === 'stop' && b) show(shell('stops', renderStop(tt, b)));
+    else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
+    else if (a === 'route' && b) show(shell('routes', renderRoute(tt, b)));
+    else show(shell('plan', notFound()));
+  } catch (e) {
+    console.error(e);
+    show(shell('plan', errorCard('Something went wrong showing this screen.', () => { location.hash = '#/'; render(); })));
+  }
+}
+
+function notFound(): Node {
+  return h('section', { class: 'card' }, h('p', null, 'That page does not exist.'), h('a', { class: 'btn', href: '#/' }, 'Plan a trip'));
+}
+
+function errorCard(msg: string, retry: () => void): HTMLElement {
+  return h('section', { class: 'card error', role: 'alert' }, h('p', null, msg), h('button', { class: 'btn', type: 'button', on: { click: retry } }, 'Try again'));
+}
+
+function toast(text: string, action?: { label: string; run: () => void }): void {
+  const t = h('div', { class: 'toast', role: 'status' }, h('span', null, text),
+    action ? h('button', { type: 'button', on: { click: () => { action.run(); t.remove(); } } }, action.label) : null,
+    h('button', { type: 'button', 'aria-label': 'Dismiss', on: { click: () => t.remove() } }, '×'));
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 8000);
+}
+
+let installEvent: (Event & { prompt: () => Promise<void> }) | null = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e as typeof installEvent;
+  toast('Install this app for quick, offline use.', { label: 'Install', run: () => void installEvent?.prompt() });
+});
+
+async function boot(): Promise<void> {
+  show(h('p', { class: 'boot' }, 'Loading schedule…'));
+  try {
+    tt = await loadTimetable();
+  } catch (e) {
+    const msg = e instanceof DataMissingError
+      ? 'This build has no timetable data yet. The maintainer needs to build it first (see the README).'
+      : e instanceof Error ? e.message : 'Could not load the schedule.';
+    show(h('div', { class: 'shell' }, h('main', null, errorCard(msg, () => void boot()))));
+    return;
+  }
+  render();
+}
+
+window.addEventListener('hashchange', render);
+window.addEventListener('error', () => toast('Something went wrong. Reload if it keeps happening.'));
+window.addEventListener('unhandledrejection', () => toast('Something went wrong. Reload if it keeps happening.'));
+
+registerSW({
+  immediate: true,
+  onOfflineReady: () => toast('Ready to work offline.'),
+});
+
+void boot();
