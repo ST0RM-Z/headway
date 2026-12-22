@@ -5,7 +5,17 @@ export class DataMissingError extends Error {}
 
 /** Loads the timetable. The service worker precaches it, so this works offline after the first visit. */
 export async function loadTimetable(): Promise<Timetable> {
-  const url = `${import.meta.env.BASE_URL}data/timetable.json`;
+  try {
+    return await load('data/timetable.json');
+  } catch (e) {
+    // No real data in this build: fall back to the made-up demo timetable so the app can be tried.
+    if (e instanceof DataMissingError) return load('demo/timetable.json');
+    throw e;
+  }
+}
+
+async function load(path: string): Promise<Timetable> {
+  const url = `${import.meta.env.BASE_URL}${path}`;
   let res: Response;
   try {
     res = await fetch(url);

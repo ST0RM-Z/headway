@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "demo": "node --experimental-strip-types scripts/make-demo.ts",
     "data": "node --experimental-strip-types scripts/build-data.ts",
     "bench": "node --experimental-strip-types scripts/bench.ts"
   },
