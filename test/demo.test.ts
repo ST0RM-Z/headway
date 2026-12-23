@@ -12,7 +12,7 @@ describe('demo feed', () => {
   it('builds without dropping any trips', () => {
     const r = buildWire(demoFiles(), { sources: [{ name: 'DEMO', url: '', licence: '' }] }).report;
     expect(r.dropped).toEqual({});
-    expect(r.stops).toBe(20);
+    expect(r.stops).toBe(36);
   });
   it('plans a one-transfer trip Maninagar to Bopal', () => {
     const from = searchStops(tt, 'maninagar')[0]!, to = searchStops(tt, 'bopal')[0]!;

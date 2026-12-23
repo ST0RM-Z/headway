@@ -24,6 +24,22 @@ const S: Record<string, [string, number, number]> = {
   SAT: ['Satellite', 23.03, 72.5172],
   ISK: ['ISKCON Cross Road', 23.03, 72.507],
   BOP: ['Bopal', 23.03, 72.466],
+  GOT: ['Gota', 23.1, 72.545],
+  SOL: ['Sola', 23.0755, 72.5205],
+  KHO: ['Khodiyar Nagar', 23.0795, 72.5465],
+  VAD: ['Vadaj', 23.0695, 72.5645],
+  NRP: ['Naranpura', 23.0545, 72.5565],
+  STA: ['Sardar Patel Stadium', 23.0415, 72.5605],
+  ASH: ['Ashram Road', 23.0285, 72.5705],
+  LAW: ['Law Garden', 23.0255, 72.5575],
+  ELL: ['Ellisbridge', 23.0185, 72.5655],
+  CTM: ['CTM', 22.9935, 72.6405],
+  RAM: ['Ramol', 22.9715, 72.6625],
+  GHM: ['Ghodasar', 22.9965, 72.6165],
+  ODH: ['Odhav', 23.0235, 72.6665],
+  VST: ['Vastral', 23.0, 72.6705],
+  SGH: ['SG Highway', 23.0705, 72.5125],
+  JDG: ['Jagatpur', 23.1085, 72.5215],
 };
 
 type Line = { id: string; long: string; stops: string[]; first: number; last: number; wd: number; we: number; agency: 'AMTS' | 'AJL' | 'GMRC'; mps?: number };
@@ -36,6 +52,11 @@ const LINES: Line[] = [
   { id: 'D6', long: 'Night: Kalupur - Paldi', stops: ['KAL', 'ITO', 'NAV', 'PAL'], first: 22 * 60, last: 24 * 60 + 30, wd: 60, we: 60 , agency: 'AMTS' },
   { id: 'M1', long: 'Metro: Thaltej - Maninagar', stops: ['THA', 'VAS', 'GUN', 'NAV', 'KAL', 'KAN', 'MAN'], first: 6 * 60 + 30, last: 22 * 60, wd: 8, we: 12, agency: 'GMRC', mps: 10 },
   { id: 'M2', long: 'Metro: Chandkheda - Paldi', stops: ['CHA', 'SAB', 'SHA', 'KAL', 'PAL'], first: 6 * 60 + 30, last: 22 * 60, wd: 10, we: 15, agency: 'GMRC', mps: 10 },
+  { id: 'D7', long: 'Gota - Paldi', stops: ['GOT', 'CHA', 'GHA', 'NRP', 'STA', 'NAV', 'ELL', 'PAL'], first: 6 * 60, last: 21 * 60 + 30, wd: 12, we: 25, agency: 'AMTS' },
+  { id: 'D8', long: 'Sola - Kalupur', stops: ['SOL', 'KHO', 'GHA', 'VAD', 'NRP', 'ASH', 'LAW', 'KAL'], first: 6 * 60 + 15, last: 21 * 60 + 15, wd: 15, we: 30, agency: 'AMTS' },
+  { id: 'D9', long: 'Jagatpur - SG Highway - Vastrapur', stops: ['JDG', 'SOL', 'SGH', 'THA', 'VAS'], first: 6 * 60 + 30, last: 21 * 60, wd: 20, we: 40, agency: 'AMTS' },
+  { id: 'D10', long: 'Ramol - Maninagar - Odhav', stops: ['RAM', 'CTM', 'GHM', 'MAN', 'VAT'], first: 6 * 60 + 30, last: 21 * 60, wd: 20, we: 40, agency: 'AMTS' },
+  { id: 'D11', long: 'Vastral - Odhav - Naroda', stops: ['VST', 'ODH', 'NAR', 'AIR'], first: 7 * 60, last: 20 * 60 + 30, wd: 25, we: 40, agency: 'AMTS' },
 ];
 
 const hms = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
