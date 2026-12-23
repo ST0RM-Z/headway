@@ -3,6 +3,8 @@ import { clear, h } from './dom.ts';
 import { icon } from './icons.ts';
 import { onLeave } from './lifecycle.ts';
 import { startFlow } from './pkce.ts';
+import { placesCard } from './account-places.ts';
+import type { Timetable } from '../core/types.ts';
 
 /**
  * Rider accounts. Sign-in is Google only, handled by Supabase Auth (we never see a password).
@@ -154,7 +156,7 @@ export function avatarEl(p: Pick<Profile, 'avatar' | 'photo_url'> | null, size =
   return el;
 }
 
-export function renderAccount(): HTMLElement {
+export function renderAccount(tt: Timetable): HTMLElement {
   const root = h('div', { class: 'account' });
   let justSaved = false;
   const view = (...n: Node[]): void => { clear(root); n.forEach((x) => root.appendChild(x)); };
@@ -217,6 +219,7 @@ export function renderAccount(): HTMLElement {
         h('label', { class: 'fld' }, 'Username', name),
         msg, save),
       ownerCard,
+      placesCard(tt, token),
       h('section', { class: 'card' },
         h('button', { class: 'btn ghost', type: 'button', on: { click: () => void signOut().then(() => signedOutView()) } }, 'Sign out'),
         existing ? h('button', { class: 'btn ghost danger', type: 'button', on: { click: () => { if (confirm('Delete your username and photo? You can set up again any time.')) void token().then((t) => t && deleteProfile(t)).then(() => void load()); } } }, 'Delete my profile') : null));

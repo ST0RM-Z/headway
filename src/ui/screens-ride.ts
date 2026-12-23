@@ -8,6 +8,7 @@ import { feedbackCard, fetchSummary, summaryText } from './feedback.ts';
 import { createMap } from './map.ts';
 import { drawRide } from './map.ts';
 import { signedIn } from './account.ts';
+import { startPoller } from './poller.ts';
 import { fetchBus, startSharing, tripKey, type Sharing } from './live.ts';
 
 export const lineHref = (routeId: string, pattern: number, atStopId: string, toStopId?: string): string =>
@@ -60,7 +61,7 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const now = nowEpoch();
   const t = findTrip(tt, routeId, r.q, now);
   if (typeof t === 'string') return problem(t);
-  track('line_open');
+  track('line_open', { q: routeId });
   const p = tt.patterns[t.pattern]!;
   const boardStop = tt.stops[t.board]!;
   const last = tt.stops[p.stops[p.stops.length - 1]!]!;
@@ -105,7 +106,7 @@ function summaryCard(routeId: string): HTMLElement {
 export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLElement {
   const first = findTrip(tt, routeId, r.q, nowEpoch());
   if (typeof first === 'string') return problem(first);
-  track('ride_go');
+  track('ride_go', { q: routeId });
   // Pin the bus we started with, so the screen keeps following it after it leaves the stop.
   const fixed = first;
   const p = tt.patterns[fixed.pattern]!;
@@ -152,19 +153,21 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   };
   /** One rider only counts if the schedule roughly agrees; two or more agreeing riders count on their own. */
   const trusted = (): boolean => !!busFix && (busFix.riders >= 2 || Math.abs(busFix.progress - scheduledAlong(cum, fixed.times, nowEpoch())) <= 800);
-  const pollBus = async (): Promise<void> => {
-    busFix = await fetchBus(key);
-    if (left) return;
+  /** True when the server answered (even with nobody sharing), false when it could not be reached. */
+  const pollBus = async (): Promise<boolean> => {
+    let answered = true;
+    try { busFix = await fetchBus(key); } catch { busFix = null; answered = false; }
+    if (left) return answered;
     if (busFix && trusted()) {
       const at = stopBefore(cum, busFix.progress);
       const nx = Math.min(at + 1, p.stops.length - 1);
       liveNote.textContent = `Rider-reported: the ${vh} is between ${tt.stops[p.stops[at]!]!.name} and ${tt.stops[p.stops[nx]!]!.name} (${busFix.riders} rider${busFix.riders === 1 ? '' : 's'}, ${busFix.age} s ago).`;
     } else liveNote.textContent = `No rider is sharing this ${vh} right now, so the dot follows the schedule.`;
     drawDots();
+    return answered;
   };
-  void pollBus();
-  const pollTimer = setInterval(() => void pollBus(), 15000);
-  onLeave(() => { left = true; clearInterval(pollTimer); stopSharing(); });
+  const poller = startPoller(pollBus, 15000);
+  onLeave(() => { left = true; poller.stop(); stopSharing(); });
   window.addEventListener('pagehide', stopSharing);
   onLeave(() => window.removeEventListener('pagehide', stopSharing));
   const slot = h('div', { class: 'feedslot' });

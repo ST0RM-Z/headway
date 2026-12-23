@@ -1,6 +1,7 @@
 import { icon, type IconName } from './ui/icons.ts';
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
+import { askLocationOnce } from './ui/location-ask.ts';
 import { loadTimetable, DataMissingError } from './data.ts';
 import type { Timetable } from './core/types.ts';
 import { clear, h } from './ui/dom.ts';
@@ -61,7 +62,7 @@ function render(): void {
     else if (a === 'go') show(shell('plan', renderPlan(tt, r)));
     else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
     else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
-    else if (a === 'account') show(shell('', renderAccount()));
+    else if (a === 'account') show(shell('', renderAccount(tt)));
     else if (a === 'admin') show(shell('', renderAdmin(tt)));
     else if (a === 'about') show(shell('', renderAbout()));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
@@ -113,6 +114,7 @@ async function boot(): Promise<void> {
   }
   render();
   track('app_open');
+  void askLocationOnce();
   // Save the place list for offline search once the app is up and idle.
   if (navigator.onLine) { setTimeout(warmPlaces, 2500); setTimeout(() => void flushOutbox(), 4000); }
 }
