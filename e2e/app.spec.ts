@@ -1,4 +1,14 @@
+import { createRequire } from 'node:module';
 import { expect, test, type Route } from '@playwright/test';
+
+const { PNG } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle') as { PNG: { sync: { read: (b: Buffer) => { width: number; height: number; data: Buffer } } } };
+/** A map style with no tiles, so the map draws offline and only our own line and dots show. */
+const BLANK_STYLE = JSON.stringify({ version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e9efe9' } }] });
+const countColour = (png: { width: number; height: number; data: Buffer }, rgb: number[], tol: number): number => {
+  let n = 0;
+  for (let i = 0; i < png.data.length; i += 4) if (Math.abs(png.data[i]! - rgb[0]!) < tol && Math.abs(png.data[i + 1]! - rgb[1]!) < tol && Math.abs(png.data[i + 2]! - rgb[2]!) < tol) n++;
+  return n;
+};
 
 // These run against the demo schedule (36 made-up stops). They check the journeys that matter most.
 
@@ -167,4 +177,41 @@ test('account: sign in with Google, then pick a username and icon', async ({ pag
   expect(saved).toContain('"avatar":"metro"');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+});
+
+test('live bus: share my ride sends only distance along the route, and the rider-reported position shows', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  await ctx.addInitScript((tok) => {
+    localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'me@example.com' }));
+    // A phone standing at Vastrapur, the start of line M1.
+    navigator.geolocation.watchPosition = (ok: PositionCallback) => { setTimeout(() => ok({ coords: { latitude: 23.0378, longitude: 72.529, accuracy: 10 } } as GeolocationPosition), 100); return 1; };
+  }, fakeToken);
+  const page = await ctx.newPage();
+  const pings: string[] = []; let deleted = false;
+  await ctx.route('**/tiles.openfreemap.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: BLANK_STYLE }));
+  await page.route('**/rest/v1/rpc/bus_position', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"progress":1200,"riders":2,"age":4}' }));
+  await page.route('**/rest/v1/live_pings**', (route) => {
+    const m = route.request().method();
+    if (m === 'POST') pings.push(route.request().postData() ?? ''); if (m === 'DELETE') deleted = true;
+    return route.fulfill({ status: 201, body: '' });
+  });
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await page.locator('.stoprow:not(.here) a').last().click();
+  await page.locator('a.btn.go').click();
+  await expect(page.getByText('Rider-reported: the bus is between')).toBeVisible();
+  // The map really draws: the route line (green) and the rider-reported dot (orange) are on the canvas.
+  await expect(page.locator('.ridemap canvas')).toBeVisible();
+  await expect.poll(async () => countColour(PNG.sync.read(await page.locator('.ridemap').screenshot()), [232, 113, 10], 14)).toBeGreaterThan(30);
+  expect(countColour(PNG.sync.read(await page.locator('.ridemap').screenshot()), [10, 125, 85], 14)).toBeGreaterThan(300);
+  await page.getByRole('button', { name: 'Share my ride to show the bus live' }).click();
+  await expect.poll(() => pings.length).toBeGreaterThan(0);
+  expect(pings[0]).toContain('"trip_key"');
+  expect(pings[0]).toMatch(/"progress":\d+/);
+  expect(pings[0]).not.toMatch(/lat|lon/);
+  await page.getByRole('button', { name: 'Stop sharing my ride' }).click();
+  await expect.poll(() => deleted).toBe(true);
 });

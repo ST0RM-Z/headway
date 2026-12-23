@@ -167,3 +167,20 @@ function brightenNight(map: MLMap): void {
   for (const id of ['highway_name_other', 'highway_name_motorway']) set(id, 'text-color', '#9aa39e');
   for (const id of ['place_other', 'place_suburb', 'place_village', 'place_town', 'place_city', 'place_city_large']) set(id, 'text-color', '#b6c0bb');
 }
+
+/** The line a ride follows, with a hollow dot for where the schedule puts the bus and a solid one for rider-reported position. */
+export function drawRide(view: MapView, pts: LatLon[], color: string): { setScheduled: (at: LatLon | null) => void; setLive: (at: LatLon | null) => void } {
+  const { map } = view;
+  const line = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } };
+  map.addSource('ride-route', { type: 'geojson', data: line as never });
+  map.addLayer({ id: 'ride-casing', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#0d1411' : '#fff', 'line-width': 8 } });
+  map.addLayer({ id: 'ride-line', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
+  map.addSource('ride-stops', { type: 'geojson', data: { type: 'FeatureCollection', features: pts.map((q) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } })) } as never });
+  map.addLayer({ id: 'ride-stops', type: 'circle', source: 'ride-stops', paint: { 'circle-radius': 4, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 2 } });
+  for (const id of ['ride-sched', 'ride-live']) map.addSource(id, { type: 'geojson', data: EMPTY as never });
+  map.addLayer({ id: 'ride-sched', type: 'circle', source: 'ride-sched', paint: { 'circle-radius': 8, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'ride-live', type: 'circle', source: 'ride-live', paint: { 'circle-radius': 10, 'circle-color': '#e8710a', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  const set = (id: string) => (at: LatLon | null): void => { void (map.getSource(id) as GeoJSONSource | undefined)?.setData((at ? { type: 'Point', coordinates: [at.lon, at.lat] } : EMPTY) as never); };
+  fit(view, pts, 28);
+  return { setScheduled: set('ride-sched'), setLive: set('ride-live') };
+}
