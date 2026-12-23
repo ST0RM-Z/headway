@@ -1,5 +1,6 @@
 import { REPORTS_KEY, SERVICES } from '../config.ts';
 import type { Timetable } from '../core/types.ts';
+import { signInWithGoogle, token as accountToken } from './account.ts';
 import { clear, h } from './dom.ts';
 
 /**
@@ -85,10 +86,12 @@ export function renderAdmin(tt: Timetable): HTMLElement {
         .then((r) => { msg.textContent = r.ok ? 'Check your email and open the link on this phone.' : 'Could not send the link. Try again in a few minutes.'; send.disabled = false; })
         .catch(() => { msg.textContent = 'You seem to be offline.'; send.disabled = false; });
     } } }, 'Email me a sign-in link');
-    root.append(h('section', { class: 'card' }, h('h2', null, 'Owner sign-in'), h('p', { class: 'hint' }, 'Only the owner can see rider answers and usage.'), email, send, msg));
+    root.append(h('section', { class: 'card' }, h('h2', null, 'Owner sign-in'), h('p', { class: 'hint' }, 'Only the owner can see rider answers and usage.'),
+      h('button', { class: 'btn go', type: 'button', on: { click: () => signInWithGoogle() } }, 'Continue with Google'),
+      h('p', { class: 'hint' }, 'Or get a sign-in link by email:'), email, send, msg));
   };
 
-  const dashboard = (s: Session): void => {
+  const dashboard = (s: Session, viaAccount = false): void => {
     clear(root);
     const body = h('div', { class: 'adminbody' });
     const fill = (...nodes: (Node | null)[]): void => body.replaceChildren(...nodes.filter((n): n is Node => n !== null));
@@ -125,20 +128,25 @@ export function renderAdmin(tt: Timetable): HTMLElement {
         }
       } catch (e) {
         const why = e instanceof Error ? e.message : '';
-        if (why === 'auth') { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } signIn('Your sign-in expired. Send a new link.'); return; }
-        body.replaceChildren(h('section', { class: 'card error' }, h('p', null, why === 'denied' ? `${s.email || 'This account'} is not allowed to see this.` : 'Could not load. Check your connection.'), h('button', { class: 'btn', type: 'button', on: { click: () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } signIn(); } } }, 'Sign out')));
+        if (why === 'auth') { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } signIn(viaAccount ? 'Your sign-in expired. Sign in again.' : 'Your sign-in expired. Send a new link.'); return; }
+        body.replaceChildren(h('section', { class: 'card error' }, h('p', null, why === 'denied' ? `${s.email || 'This account'} is not allowed to see this.` : 'Could not load. Check your connection.'), h('button', { class: 'btn', type: 'button', on: { click: () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } if (viaAccount) location.hash = '#/account'; else signIn(); } } }, viaAccount ? 'Back to account' : 'Sign out')));
       }
     };
-    const seg = (label: string, on: () => boolean, set: () => void): HTMLElement => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on()), on: { click: () => { set(); dashboard(s); } } }, label);
+    const seg = (label: string, on: () => boolean, set: () => void): HTMLElement => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on()), on: { click: () => { set(); dashboard(s, viaAccount); } } }, label);
     root.append(
-      h('section', { class: 'card' }, h('div', { class: 'row' }, h('h2', null, 'Dashboard'), h('button', { class: 'btn ghost', type: 'button', on: { click: () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } signIn(); } } }, 'Sign out')),
+      h('section', { class: 'card' }, h('div', { class: 'row' }, h('h2', null, 'Dashboard'), h('button', { class: 'btn ghost', type: 'button', on: { click: () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } if (viaAccount) location.hash = '#/account'; else signIn(); } } }, viaAccount ? 'Account' : 'Sign out')),
         h('div', { class: 'chips' }, seg('Rider answers', () => tab === 'riders', () => { tab = 'riders'; }), seg('Usage', () => tab === 'usage', () => { tab = 'usage'; })),
         h('div', { class: 'chips' }, [7, 30, 90].map((d) => seg(`${d} days`, () => days === d, () => { days = d; })))),
       body);
     void draw();
   };
 
+  // The owner's Google account works here too: the server decides who is allowed (is_admin), not the app.
   const s = readSession();
-  if (s) dashboard(s); else signIn();
+  if (s) dashboard(s);
+  else {
+    root.append(h('p', { class: 'boot' }, 'Loading…'));
+    void accountToken().then((g) => { clear(root); if (g) dashboard({ token: g.access, email: g.email, expires: g.expires }, true); else signIn(); });
+  }
   return root;
 }

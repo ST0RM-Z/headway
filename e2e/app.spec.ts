@@ -179,6 +179,44 @@ test('account: sign in with Google, then pick a username and icon', async ({ pag
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
 });
 
+test('account: the top-right icon shows my avatar and goes back to the plain icon after sign-out', async ({ page }) => {
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill(route.request().method() === 'POST' ? { status: 201, body: '' } : { status: 200, contentType: 'application/json', body: '[]' }));
+  await page.addInitScript((tok) => { if (!localStorage.getItem('headway.acct') && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'me@example.com' })); } }, fakeToken);
+  await page.goto('/#/account');
+  await expect(page.locator('.acctlink .avatar')).toHaveCount(0);
+  await page.getByLabel('Username').fill('Walker_One');
+  await page.getByRole('radio', { name: 'Walker' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.locator('.acctlink .avatar')).toBeVisible();
+  await expect(page.locator('.acctlink .avatar')).toHaveText('🚶');
+  await page.goto('/#/go'); // another screen draws the header again
+  await expect(page.locator('.acctlink .avatar')).toHaveText('🚶');
+  await page.goto('/#/account');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.acctlink .avatar')).toHaveCount(0);
+});
+
+test('owner: signing in with Google as the owner opens the dashboard from the account page', async ({ page }) => {
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[{"user_id":"u1","username":"owner","avatar":"bus","photo_url":null}]' }));
+  await page.route('**/rest/v1/rpc/is_admin', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }));
+  await page.route('**/rest/v1/rpc/admin_overview', (route) => { expect(route.request().headers()['authorization']).toBe(`Bearer ${fakeToken}`); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total: 4, phones: 3, by_line: [], by_day: [], recent: [] }) }); });
+  await page.addInitScript((tok) => { localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'owner@example.com' })); }, fakeToken);
+  await page.goto('/#/account');
+  await page.getByRole('link', { name: 'Open admin dashboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.locator('.stat').first()).toContainText('4');
+});
+
+test('a rider who is not the owner does not see the admin button', async ({ page }) => {
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[{"user_id":"u1","username":"rider","avatar":"bus","photo_url":null}]' }));
+  await page.route('**/rest/v1/rpc/is_admin', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'false' }));
+  await page.addInitScript((tok) => { localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'rider@example.com' })); }, fakeToken);
+  await page.goto('/#/account');
+  await expect(page.getByText('Your profile')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open admin dashboard' })).toBeHidden();
+});
+
 test('live bus: share my ride sends only distance along the route, and the rider-reported position shows', async ({ browser }) => {
   const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
   await ctx.route('**/*.supabase.co/**', fakeBackend);
