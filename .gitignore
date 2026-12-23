@@ -6,3 +6,5 @@ public/data/*
 data-src/
 *.log
 public/places.json
+test-results/
+playwright-report/

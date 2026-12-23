@@ -1,12 +1,12 @@
 import type { LatLon } from '../core/types.ts';
+import { AREA, SERVICES } from '../config.ts';
 
 /** A real-world place found by name (not a transit stop). */
 export type Found = { name: string; detail: string; lat: number; lon: number };
 
 // Photon (komoot) geocoder over OpenStreetMap data: free, no key, CORS enabled. Fair use only:
 // one request per pause in typing, results kept in memory, never sent unless the person types.
-const API = 'https://photon.komoot.io';
-const AREA = { w: 72.3, s: 22.85, e: 72.85, n: 23.35 }; // Ahmedabad and Gandhinagar
+const API = SERVICES.photon.url;
 const cache = new Map<string, Found[]>();
 let inflight: AbortController | null = null;
 
@@ -74,7 +74,7 @@ export async function searchMore(text: string): Promise<Found[]> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 8000);
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=in&accept-language=en&viewbox=${AREA.w},${AREA.n},${AREA.e},${AREA.s}&bounded=1&q=${encodeURIComponent(q)}`;
+    const url = `${SERVICES.nominatim.url}/search?format=jsonv2&limit=6&countrycodes=in&accept-language=en&viewbox=${AREA.w},${AREA.n},${AREA.e},${AREA.s}&bounded=1&q=${encodeURIComponent(q)}`;
     const res = await fetch(url, { signal: ctl.signal });
     if (!res.ok) return [];
     const rows = (await res.json()) as { lat: string; lon: string; name?: string; display_name?: string }[];

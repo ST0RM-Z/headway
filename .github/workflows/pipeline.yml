@@ -1,0 +1,141 @@
+name: pipeline
+
+# Promotion is automatic and gated: dev -> sit -> uat -> prod. A stage only starts when the one before it
+# passed, and a branch only moves forward (fast-forward) after its own stage passes. See docs/ENVIRONMENTS.md.
+#
+#   pull request to any env branch : verify only (nothing is deployed)
+#   push to dev                    : verify -> sit -> uat -> prod (main)
+
+on:
+  pull_request:
+    branches: [dev, sit, uat, main]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# Promotions run one at a time and in order. A newer run waits for the current one instead of cancelling it.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'promotion' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: write   # to fast-forward the next environment's branch
+  packages: write   # to publish the container image
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  # ---------------------------------------------------------------- DEV gate (also runs on every pull request)
+  verify:
+    name: verify (dev gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: No real transit data in git
+        run: npm run check:data
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build (dev)
+        run: npm run build
+        env: { VITE_APP_ENV: dev, GITHUB_SHA: '${{ github.sha }}' }
+
+  # ---------------------------------------------------------------- SIT: the image builds and behaves
+  sit:
+    name: promote to sit
+    if: github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: sit
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
+      - name: Container smoke test (sit image)
+        run: scripts/smoke-docker.sh sit "${{ github.sha }}"
+      - name: Promote dev to sit
+        run: git push origin "${{ github.sha }}:refs/heads/sit"
+      - name: Publish image
+        uses: ./.github/actions/publish-image
+        with: { env: sit, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
+      - name: Wait for sit to be live
+        if: ${{ vars.URL_SIT != '' }}
+        run: scripts/wait-for-deploy.sh "${{ vars.URL_SIT }}" sit "${{ github.sha }}"
+
+  # ---------------------------------------------------------------- UAT: real browser journeys
+  uat:
+    name: promote to uat
+    needs: sit
+    runs-on: ubuntu-latest
+    environment: uat
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Build (uat)
+        run: npm run build
+        env: { VITE_APP_ENV: uat, GITHUB_SHA: '${{ github.sha }}' }
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end tests (search, plan a trip, offline)
+        run: npm run e2e
+        env: { CI: 'true' }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: uat-e2e-report, path: 'test-results/', if-no-files-found: ignore }
+      - name: Container smoke test (uat image)
+        run: scripts/smoke-docker.sh uat "${{ github.sha }}"
+      - name: Promote sit to uat
+        run: git push origin "${{ github.sha }}:refs/heads/uat"
+      - name: Publish image
+        uses: ./.github/actions/publish-image
+        with: { env: uat, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
+      - name: Wait for uat to be live
+        if: ${{ vars.URL_UAT != '' }}
+        run: scripts/wait-for-deploy.sh "${{ vars.URL_UAT }}" uat "${{ github.sha }}"
+
+  # ---------------------------------------------------------------- PROD: final checks, then main moves
+  prod:
+    name: promote to prod
+    needs: uat
+    runs-on: ubuntu-latest
+    # Add required reviewers to the "production" environment in the repo settings to make this a one-click approval.
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Re-check no real transit data is committed
+        run: npm run check:data
+      - name: Build (prod)
+        run: npm run build
+        env: { VITE_APP_ENV: prod, GITHUB_SHA: '${{ github.sha }}' }
+      - name: Production build is clean (indexable, no environment chip)
+        run: |
+          if grep -qi noindex dist/index.html; then echo "prod build must not be noindex" >&2; exit 1; fi
+          grep -q '"env":"prod"' dist/version.json
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end tests against the production build
+        run: npm run e2e
+        env: { CI: 'true' }
+      - name: Container smoke test (prod image)
+        run: scripts/smoke-docker.sh prod "${{ github.sha }}"
+      - name: Promote uat to prod (main)
+        run: git push origin "${{ github.sha }}:refs/heads/main"
+      - name: Publish image
+        uses: ./.github/actions/publish-image
+        with: { env: prod, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
+      - name: Wait for prod to be live
+        if: ${{ vars.URL_PROD != '' }}
+        run: scripts/wait-for-deploy.sh "${{ vars.URL_PROD }}" prod "${{ github.sha }}"

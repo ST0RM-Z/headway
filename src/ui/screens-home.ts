@@ -97,7 +97,7 @@ export function renderHome(tt: Timetable): HTMLElement {
     results.hidden = false;
     if (text.length >= 3) {
       void searchBuiltIn(text, lastKnownFix()).then((own) => { if (id === seq) own.forEach(addPlace); });
-      online(text, id);
+      if (navigator.onLine) online(text, id);
     }
   };
   input.addEventListener('input', search);

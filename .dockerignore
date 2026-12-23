@@ -1,0 +1,11 @@
+node_modules
+dist
+.git
+.github
+data-src
+*.log
+test-results
+playwright-report
+# Real transit data is never baked into an image until its licence is recorded.
+public/data/*
+!public/data/.gitkeep

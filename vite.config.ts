@@ -1,19 +1,41 @@
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
+import { envLabel, resolveAppEnv } from './scripts/app-env.ts';
 
 // Set BASE when deploying under a sub-path (e.g. GitHub Pages: BASE=/headway/).
 const base = process.env.BASE ?? '/';
 
-export default defineConfig({
+export default defineConfig(({ command }) => {
+const appEnv = resolveAppEnv({
+  explicit: process.env.VITE_APP_ENV,
+  branch: process.env.VERCEL_GIT_COMMIT_REF ?? process.env.GITHUB_REF_NAME,
+  isPreview: process.env.VERCEL_ENV === 'preview',
+  serving: command === 'serve',
+});
+const tag = envLabel(appEnv);
+return {
   base,
+  define: { __APP_ENV__: JSON.stringify(appEnv) },
   build: { target: 'es2022', sourcemap: true },
   plugins: [
+    {
+      // Lets a pipeline (and anyone) check which build is live on an environment.
+      name: 'headway-version',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ env: appEnv, sha: process.env.GITHUB_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA ?? 'local', builtAt: new Date().toISOString() }) });
+      },
+    },
+    {
+      // Lower environments must never be indexed by search engines.
+      name: 'headway-env-html',
+      transformIndexHtml: (html: string) => (appEnv === 'prod' ? html : html.replace('</head>', '    <meta name="robots" content="noindex,nofollow" />\n  </head>')),
+    },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'icons/*.svg', 'favicon.svg'],
       manifest: {
-        name: 'Headway: Ahmedabad bus planner',
-        short_name: 'Headway',
+        name: `Headway: Ahmedabad bus planner${tag ? ` (${tag})` : ''}`,
+        short_name: tag ? `Headway ${tag}` : 'Headway',
         description: 'Offline bus trip planner for Ahmedabad (AMTS and BRTS). Scheduled times, not live.',
         lang: 'en-IN',
         start_url: base,
@@ -54,4 +76,5 @@ export default defineConfig({
     }),
   ],
   test: { include: ['test/**/*.test.ts'], environment: 'node' },
+};
 });

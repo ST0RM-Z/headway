@@ -1,0 +1,38 @@
+# One service per environment, started by name:
+#   docker compose --profile dev up        hot-reloading dev server  http://localhost:5173
+#   docker compose --profile sit up --build   SIT image               http://localhost:8082
+#   docker compose --profile uat up --build   UAT image               http://localhost:8083
+#   docker compose --profile prod up --build  production image        http://localhost:8084
+services:
+  dev:
+    profiles: [dev]
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      VITE_APP_ENV: dev
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    ports: ["5173:5173"]
+
+  sit:
+    profiles: [sit]
+    build: { context: ., args: { APP_ENV: sit } }
+    image: headway:sit
+    ports: ["8082:8080"]
+
+  uat:
+    profiles: [uat]
+    build: { context: ., args: { APP_ENV: uat } }
+    image: headway:uat
+    ports: ["8083:8080"]
+
+  prod:
+    profiles: [prod]
+    build: { context: ., args: { APP_ENV: prod } }
+    image: headway:prod
+    ports: ["8084:8080"]
+
+volumes:
+  node_modules:

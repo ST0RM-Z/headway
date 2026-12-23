@@ -1,9 +1,10 @@
 import type { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Itinerary, LatLon, Timetable } from '../core/types.ts';
+import { SERVICES } from '../config.ts';
 
 /** Free vector tiles from OpenFreeMap (no key, usable in production). Attribution is shown on the map. */
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
+const STYLE_URL = SERVICES.mapStyle.url;
 export const AHMEDABAD: LatLon = { lat: 23.0225, lon: 72.5714 };
 
 export type MapView = {

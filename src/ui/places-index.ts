@@ -37,3 +37,8 @@ export async function searchBuiltIn(text: string, near?: LatLon | null, limit = 
   }
   return scored.sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.f);
 }
+
+/** Fetches the built-in place list ahead of time so place search works offline from the first visit. */
+export function warmPlaces(): void {
+  void load();
+}

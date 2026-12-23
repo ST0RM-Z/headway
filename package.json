@@ -15,9 +15,13 @@
     "demo": "node --experimental-strip-types scripts/make-demo.ts",
     "places": "node --experimental-strip-types scripts/build-places.ts",
     "data": "node --experimental-strip-types scripts/build-data.ts",
-    "bench": "node --experimental-strip-types scripts/bench.ts"
+    "bench": "node --experimental-strip-types scripts/bench.ts",
+    "e2e": "playwright test",
+    "check:data": "node --experimental-strip-types scripts/check-no-real-data.ts",
+    "verify": "npm run check:data && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

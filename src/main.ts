@@ -7,6 +7,9 @@ import { clear, h } from './ui/dom.ts';
 import { renderPlan, renderResults } from './ui/screens-plan.ts';
 import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
+import { renderAbout } from './ui/screens-about.ts';
+import { warmPlaces } from './ui/places-index.ts';
+import { APP_ENV, IS_PROD } from './env.ts';
 import { scheduleBanner } from './ui/banner.ts';
 import { runCleanup, type HashRoute } from './ui/lifecycle.ts';
 
@@ -27,8 +30,10 @@ const TABS: [string, string, string, IconName][] = [
 
 function shell(active: string, body: Node): HTMLElement {
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, h('h1', null, h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: '28', height: '28' }), 'headway'), tt ? scheduleBanner(tt) : null),
+    h('header', { class: 'top' }, h('h1', null, h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: '28', height: '28' }), 'headway', IS_PROD ? null : h('span', { class: 'envchip', title: `This is the ${APP_ENV} environment, not the live app.` }, APP_ENV.toUpperCase())), tt ? scheduleBanner(tt) : null),
+    h('p', { class: 'offnote', role: 'status' }, 'You are offline. Trips, stops and built-in places still work.'),
     h('main', { id: 'main' }, body),
+    h('p', { class: 'foot' }, h('a', { href: '#/about' }, 'About Headway')),
     h('nav', { class: 'tabs', 'aria-label': 'Sections' },
       TABS.map(([id, label, href, ic]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, h('span', { class: 'ti' }, icon(ic, 24)), label))),
   );
@@ -50,6 +55,7 @@ function render(): void {
     else if (a === 'go') show(shell('plan', renderPlan(tt, r)));
     else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
     else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
+    else if (a === 'about') show(shell('', renderAbout()));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
     else if (a === 'route' && b) show(shell('routes', renderRoute(tt, b)));
     else show(shell('plan', notFound()));
@@ -94,8 +100,14 @@ async function boot(): Promise<void> {
     return;
   }
   render();
+  // Save the place list for offline search once the app is up and idle.
+  if (navigator.onLine) setTimeout(warmPlaces, 2500);
 }
 
+const syncOnline = (): void => { document.documentElement.classList.toggle('is-offline', !navigator.onLine); };
+window.addEventListener('online', syncOnline);
+window.addEventListener('offline', syncOnline);
+syncOnline();
 window.addEventListener('hashchange', render);
 window.addEventListener('error', () => toast('Something went wrong. Reload if it keeps happening.'));
 window.addEventListener('unhandledrejection', () => toast('Something went wrong. Reload if it keeps happening.'));

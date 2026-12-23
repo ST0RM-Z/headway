@@ -1,0 +1,18 @@
+/**
+ * Every outside service Headway talks to, in one place. Each is replaceable: change the entry here
+ * (and, for the geocoder, its response mapping in ui/geocode.ts) and nothing else in the app moves.
+ * Anything that is not listed here runs on the phone, with no server.
+ *
+ * `origin` says who runs it today, so the About page can state it truthfully.
+ */
+export const SERVICES = {
+  /** Vector map style and tiles. */
+  mapStyle: { url: 'https://tiles.openfreemap.org/styles/positron', host: 'tiles.openfreemap.org', purpose: 'Map pictures', basedOn: 'OpenStreetMap data' },
+  /** Place search as you type. */
+  photon: { url: 'https://photon.komoot.io', host: 'photon.komoot.io', purpose: 'Searching places by name', basedOn: 'OpenStreetMap data' },
+  /** Place search on tap, and the fallback when Photon fails. */
+  nominatim: { url: 'https://nominatim.openstreetmap.org', host: 'nominatim.openstreetmap.org', purpose: 'Searching more places on tap', basedOn: 'OpenStreetMap data' },
+} as const;
+
+/** Area the place searches are limited to: Ahmedabad and Gandhinagar. */
+export const AREA = { w: 72.3, s: 22.85, e: 72.85, n: 23.35 } as const;

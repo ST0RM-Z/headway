@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test';
+
+// These run against the demo schedule (36 made-up stops). They check the journeys that matter most.
+
+test('home loads with the brand and the three tabs', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'headway' })).toBeVisible();
+  for (const tab of ['Nearby', 'Go', 'Lines']) await expect(page.getByRole('link', { name: tab })).toBeVisible();
+});
+
+test('typing a stop name shows it straight away', async ({ page }) => {
+  await page.goto('/');
+  await page.getByPlaceholder('Where to?').fill('nav');
+  await expect(page.locator('.results')).toContainText('Navrangpura');
+});
+
+test('a trip between two stops gets a plan', async ({ page }) => {
+  await page.goto('/#/go');
+  const from = page.getByPlaceholder('From: place, address or stop');
+  const to = page.getByPlaceholder('To: place, address or stop');
+  await from.fill('Navrangpura');
+  await page.locator('.picker li[role=option]').first().click();
+  await to.fill('Maninagar');
+  await page.locator('.picker li[role=option]').first().click();
+  await page.getByRole('button', { name: /find|plan|go/i }).first().click();
+  await expect(page).toHaveURL(/#\/trip/);
+  await expect(page.locator('body')).toContainText(/min/);
+});
+
+test('the About page says what we collect', async ({ page }) => {
+  await page.goto('/#/about');
+  await expect(page.getByText('What we collect')).toBeVisible();
+});
+
+test('works offline after the first visit', async ({ page, context }) => {
+  await page.goto('/');
+  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active != null, null, { timeout: 15_000 });
+  await page.waitForTimeout(2000); // let the precache finish
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('.offnote')).toBeVisible();
+  await page.getByPlaceholder('Where to?').fill('nav');
+  await expect(page.locator('.results')).toContainText('Navrangpura');
+});

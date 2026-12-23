@@ -25,6 +25,10 @@ npm run bench      # routing speed on the real data (needs the data step first)
 
 **The timetable is not in this repository** (`public/data/*` is git-ignored). The feed used during development is a community GTFS compiled by a third party, and it states no licence. Do not publish or deploy a build that contains it until you have permission from the publisher (and ideally from AMTS and Janmarg) and have recorded it with `--licence`. The data script warns when no licence is given.
 
+## Environments and releases
+
+Four environments (dev, sit, uat, prod) with automatic, test-gated promotion, plus Docker images: see [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md).
+
 ## Deploying
 
 Any static host works. The site is just `dist/`.

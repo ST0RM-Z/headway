@@ -1,0 +1,26 @@
+import { SERVICES } from '../config.ts';
+import { h } from './dom.ts';
+
+/** The About page: what Headway is, where it depends on outside services, and what it keeps. */
+export function renderAbout(): HTMLElement {
+  const svc = [SERVICES.mapStyle, SERVICES.photon, SERVICES.nominatim];
+  return h('div', { class: 'about' },
+    h('section', { class: 'card' },
+      h('h2', null, 'Made in Ahmedabad'),
+      h('p', null, 'Headway is a free trip planner for Ahmedabad buses, BRTS and metro, built in India by an independent developer. It is not run by the bus operators or the city.'),
+      h('p', null, 'Our rule: you should always know what to do next and be able to trust it, even with no signal. So we never show a scheduled time as live.')),
+    h('section', { class: 'card' },
+      h('h3', null, 'What runs on your phone'),
+      h('p', null, 'Trip planning, stop search, the schedule and the built-in list of places all run on your phone, so they work offline. There is no account and no sign-in.')),
+    h('section', { class: 'card' },
+      h('h3', null, 'Outside services we use today'),
+      h('p', { class: 'hint' }, 'These are free community services and are not Indian-owned. We keep each one swappable so Indian providers can replace them where their terms allow.'),
+      h('ul', { class: 'plain' }, svc.map((s) => h('li', null, h('strong', null, s.purpose), ` · ${s.host} · ${s.basedOn}`)))),
+    h('section', { class: 'card' },
+      h('h3', null, 'What we collect'),
+      h('p', null, 'Nothing yet. Your location stays on your phone and is used only to find stops near you. If we add rider reports later, they will be anonymous, opt-in and described here first.')),
+    h('section', { class: 'card' },
+      h('h3', null, 'Map and place data'),
+      h('p', null, '© OpenStreetMap contributors. Place names come from OpenStreetMap, which anyone can improve at openstreetmap.org.')),
+    h('a', { class: 'btn', href: '#/' }, 'Back to Headway'));
+}

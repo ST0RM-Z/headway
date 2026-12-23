@@ -126,6 +126,7 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
         icon('nearby', 16), ' ', h('strong', null, f.name), f.detail ? h('small', null, ` ${f.detail}`) : null));
     };
     const runMore = async (): Promise<void> => {
+      if (!navigator.onLine) { moreEl.textContent = 'You are offline. Only built-in places can be searched. Try Choose on map.'; return; }
       moreEl.textContent = 'Searching…';
       const extra = await searchMore(text);
       if (!live()) return;
@@ -140,7 +141,7 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
         icon('search', 16), ' ', seen.size ? 'Search more places' : `No places found for “${text}”. Tap to search more`));
     };
     void searchBuiltIn(text, lastFix).then((own) => { if (!live()) return; own.forEach(addOpt); renderMore(); });
-    onlineLookup(text, id, (rows) => { if (!live()) return; rows.forEach(addOpt); renderMore(); });
+    if (navigator.onLine) onlineLookup(text, id, (rows) => { if (!live()) return; rows.forEach(addOpt); renderMore(); });
   };
   const onlineLookup = debounce((text: string, id: number, done: (rows: Found[]) => void) => {
     if (id !== seq) return;
