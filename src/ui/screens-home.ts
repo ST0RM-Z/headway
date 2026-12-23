@@ -34,6 +34,17 @@ function groups(deps: Departure[]): Group[] {
   return [...map.values()].sort((a, b) => (a.times[0] as number) - (b.times[0] as number));
 }
 
+/** The next bus large, with its own unit; later buses in a small "then 16, 31 min" line. */
+function depTimes(times: number[], now: number): HTMLElement {
+  const first = minutesText(times[0] as number, now);
+  const later = times.slice(1).map((t) => minutesText(t, now));
+  const allMin = later.length > 0 && later.every((m) => m.unit === 'min');
+  const laterText = later.map((m) => m.text).join(', ') + (allMin ? ' min' : '');
+  return h('span', { class: 'mins' },
+    h('span', { class: 'first' }, first.text, first.unit ? h('small', null, ` ${first.unit}`) : null),
+    later.length ? h('span', { class: 'next' }, 'then ' + laterText) : null);
+}
+
 function stopCard(tt: Timetable, idx: number, metres: number | null, now: number): HTMLElement {
   const s = tt.stops[idx]!;
   const gs = groups(nextDepartures(tt, idx, now, 24)).slice(0, 4);
@@ -45,10 +56,7 @@ function stopCard(tt: Timetable, idx: number, metres: number | null, now: number
       : h('ul', { class: 'rows' }, gs.map((g) => h('li', { class: 'dep' },
           badge(tt, g.route),
           h('span', { class: 'to' }, g.headsign || 'Terminus'),
-          h('span', { class: 'mins' }, g.times.map((t, i) => {
-            const m = minutesText(t, now);
-            return h('span', { class: i === 0 ? 'first' : 'next' }, m.text, m.unit ? h('small', null, i === g.times.length - 1 ? ` ${m.unit}` : '') : null);
-          }))))));
+          depTimes(g.times, now)))));
 }
 
 function nearest(tt: Timetable, at: LatLon, n: number): { index: number; m: number }[] {
