@@ -10,7 +10,7 @@ DIR=/tmp/headway-pg; PORT=55432
 as_pg() { if [ "$(id -u)" = 0 ]; then runuser -u postgres -- "$@"; else "$@"; fi; }
 if [ ! -d "$DIR/data" ]; then
   rm -rf "$DIR"; mkdir -p "$DIR"; [ "$(id -u)" = 0 ] && chown postgres "$DIR"
-  as_pg "$BIN/initdb" -D "$DIR/data" -A trust >/dev/null 2>&1 || { echo "initdb failed"; exit 2; }
+  as_pg "$BIN/initdb" -D "$DIR/data" -U postgres -A trust >/dev/null 2>&1 || { echo "initdb failed"; exit 2; }
 fi
 as_pg "$BIN/pg_isready" -h "$DIR" -p $PORT >/dev/null 2>&1 || as_pg "$BIN/pg_ctl" -D "$DIR/data" -o "-p $PORT -k $DIR" -l "$DIR/log" -w start >/dev/null 2>&1
 PSQL="psql -h $DIR -p $PORT -U postgres -q"
