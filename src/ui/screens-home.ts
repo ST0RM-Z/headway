@@ -132,7 +132,7 @@ export function renderHome(tt: Timetable): HTMLElement {
   };
   const fab = h('button', { class: 'fab', type: 'button', 'aria-label': 'Show my location', on: { click: () => void where() } }, icon('locate', 26));
   const wrap = h('div', { class: 'mapwrap' }, mapEl, fab, status);
-  void createMap(mapEl, fix ?? AHMEDABAD, fix ? 15 : 12).then((v) => {
+  void createMap(mapEl, fix ?? AHMEDABAD, fix ? 15 : 12, true, true).then((v) => {
     if (!v) { wrap.classList.add('nomap'); return; }
     if (left) { v.destroy(); return; }
     view = v;

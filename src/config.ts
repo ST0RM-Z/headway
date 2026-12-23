@@ -12,6 +12,10 @@ export const SERVICES = {
   photon: { url: 'https://photon.komoot.io', host: 'photon.komoot.io', purpose: 'Searching places by name', basedOn: 'OpenStreetMap data' },
   /** Place search on tap, and the fallback when Photon fails. */
   nominatim: { url: 'https://nominatim.openstreetmap.org', host: 'nominatim.openstreetmap.org', purpose: 'Searching more places on tap', basedOn: 'OpenStreetMap data' },
+  /** Dark version of the same map, used after sunset. */
+  mapStyleDark: { url: 'https://tiles.openfreemap.org/styles/dark', host: 'tiles.openfreemap.org', purpose: 'Night map pictures', basedOn: 'OpenStreetMap data' },
+  /** Current weather for the map animation. Only your place, rounded to about 1 km, is sent. */
+  weather: { url: 'https://api.open-meteo.com', host: 'api.open-meteo.com', purpose: 'Current weather for the map animation (your area, rounded to about 1 km)', basedOn: 'Open-Meteo' },
   /** Anonymous rider answers. Our own database, hosted in Mumbai. */
   reports: { url: 'https://gizesrifzmtwqzxobnny.supabase.co', host: 'gizesrifzmtwqzxobnny.supabase.co', purpose: 'Anonymous rider answers, stored in Mumbai, India', basedOn: 'Supabase (Postgres)' },
 } as const;
