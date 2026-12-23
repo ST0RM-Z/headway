@@ -168,3 +168,35 @@ test('account: sign in with Google, then pick a username and icon', async ({ pag
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
 });
+
+test('live bus: share my ride sends only distance along the route, and the rider-reported position shows', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  await ctx.addInitScript((tok) => {
+    localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'me@example.com' }));
+    // A phone standing at Vastrapur, the start of line M1.
+    navigator.geolocation.watchPosition = (ok: PositionCallback) => { setTimeout(() => ok({ coords: { latitude: 23.0378, longitude: 72.529, accuracy: 10 } } as GeolocationPosition), 100); return 1; };
+  }, fakeToken);
+  const page = await ctx.newPage();
+  const pings: string[] = []; let deleted = false;
+  await page.route('**/rest/v1/rpc/bus_position', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"progress":1200,"riders":2,"age":4}' }));
+  await page.route('**/rest/v1/live_pings**', (route) => {
+    const m = route.request().method();
+    if (m === 'POST') pings.push(route.request().postData() ?? ''); if (m === 'DELETE') deleted = true;
+    return route.fulfill({ status: 201, body: '' });
+  });
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await page.locator('.stoprow:not(.here) a').last().click();
+  await page.locator('a.btn.go').click();
+  await expect(page.getByText('Rider-reported: the bus is between')).toBeVisible();
+  await page.getByRole('button', { name: 'Share my ride to show the bus live' }).click();
+  await expect.poll(() => pings.length).toBeGreaterThan(0);
+  expect(pings[0]).toContain('"trip_key"');
+  expect(pings[0]).toMatch(/"progress":\d+/);
+  expect(pings[0]).not.toMatch(/lat|lon/);
+  await page.getByRole('button', { name: 'Stop sharing my ride' }).click();
+  await expect.poll(() => deleted).toBe(true);
+});

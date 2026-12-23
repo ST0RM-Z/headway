@@ -310,3 +310,10 @@ a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .fld input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 12px; font-size: 1rem; border: 1px solid var(--line); border-radius: 12px; }
 .btn.danger { color: #a33; }
 .account .btn { margin-top: 8px; width: 100%; }
+
+.ridemapcard { padding: 0; overflow: hidden; }
+.ridemap { height: 230px; width: 100%; }
+.ridemapcard > :not(.ridemap) { margin-left: 16px; margin-right: 16px; }
+.ridemapcard > .btn { width: calc(100% - 32px); margin-top: 8px; }
+.ridemapcard > p:last-child { margin-bottom: 14px; }
+.ridemapcard > p:first-of-type { margin-top: 12px; }
