@@ -23,7 +23,7 @@ const off = (): boolean => typeof navigator !== 'undefined' && (navigator.doNotT
 let queue: Row[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** Counts one thing that happened. `q` is only ever the text of a search that found nothing. */
+/** Counts one thing that happened. `q` is the text of a search that found nothing, or the line id for line_open and ride_go. Never a place, a person or a position. */
 export function track(name: EventName, extra: { q?: string; ok?: boolean } = {}): void {
   if (off()) return;
   const q = extra.q?.trim().slice(0, 60);

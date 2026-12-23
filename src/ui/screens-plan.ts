@@ -6,7 +6,10 @@ import { track } from './analytics.ts';
 import { badge, modeChips, modesIn, parseModes, routeColor, stopHref } from './format.ts';
 import { MODE_LABEL, type Mode } from '../core/types.ts';
 import type { HashRoute } from './lifecycle.ts';
-import { decodePlace, encodePlace, placeLatLon, placePicker, type Place } from './place.ts';
+import { decodePlace, encodePlace, locate, placeLatLon, placePicker, type Place, type Shortcut } from './place.ts';
+import { signedIn, token } from './account.ts';
+import { locationAsked } from './location-ask.ts';
+import { KINDS, listSavedPlaces } from './saved-places.ts';
 import { routePreview } from './preview.ts';
 import { AHMEDABAD, createMap, drawItinerary } from './map.ts';
 import { onLeave } from './lifecycle.ts';
@@ -36,8 +39,16 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   };
   const picked = new Set<Mode>(parseModes(tt, r.q.get('m')) ?? modesIn(tt));
   const chips = modeChips(tt, picked, () => { error.textContent = ''; });
-  const from_ = placePicker(tt, 'From', decodePlace(tt, r.q.get('f')), () => { error.textContent = ''; });
-  const to_ = placePicker(tt, 'To', decodePlace(tt, r.q.get('t')), () => { error.textContent = ''; });
+  // One request for both boxes, and none at all when nobody is signed in.
+  let mine: Promise<Shortcut[]> | null = null;
+  const shortcuts = (): Promise<Shortcut[]> => (mine ??= signedIn() ? token().then((s) => (s ? listSavedPlaces(s) : [])).then((rows) => rows.map((p) => ({ label: KINDS.find((k) => k.id === p.kind)!.label, place: { kind: 'gps' as const, lat: p.lat, lon: p.lon, name: p.name } }))) : Promise.resolve([]));
+  const from_ = placePicker(tt, 'From', decodePlace(tt, r.q.get('f')), () => { error.textContent = ''; }, shortcuts);
+  const to_ = placePicker(tt, 'To', decodePlace(tt, r.q.get('t')), () => { error.textContent = ''; }, shortcuts);
+  // Start from where the rider is, unless a From came in the link. A blocked or slow location just leaves the box empty.
+  const fromBox = from_.el.querySelector('input');
+  let gone = false;
+  onLeave(() => { gone = true; });
+  if (!from_.get() && locationAsked()) void locate().then((res) => { if (res.ok && !gone && !from_.get() && !fromBox?.value) from_.set({ kind: 'gps', lat: res.at.lat, lon: res.at.lon, name: 'My location' }); });
 
   const today = dayNumToYmd(localParts(nowEpoch()).dayNum);
   const walk = h('select', { 'aria-label': 'Longest walk to a stop' }, ...WALKS.map((w) => h('option', { value: String(w), selected: w === walkParam(r.q.get('w')) }, `Walk up to ${walkLabel(w)}`)));

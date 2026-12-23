@@ -317,3 +317,8 @@ a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .ridemapcard > .btn { width: calc(100% - 32px); margin-top: 8px; }
 .ridemapcard > p:last-child { margin-bottom: 14px; }
 .ridemapcard > p:first-of-type { margin-top: 12px; }
+
+.locask-wrap { position: fixed; inset: 0; z-index: 60; background: #0006; display: flex; align-items: flex-end; justify-content: center; }
+.locask { width: 100%; max-width: 560px; background: var(--card); color: var(--ink); border-radius: 18px 18px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 24px #0003; }
+.locask h2 { margin: 0 0 8px; }
+.locask .row { margin-top: 14px; }

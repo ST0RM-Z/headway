@@ -60,7 +60,7 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const now = nowEpoch();
   const t = findTrip(tt, routeId, r.q, now);
   if (typeof t === 'string') return problem(t);
-  track('line_open');
+  track('line_open', { q: routeId });
   const p = tt.patterns[t.pattern]!;
   const boardStop = tt.stops[t.board]!;
   const last = tt.stops[p.stops[p.stops.length - 1]!]!;
@@ -105,7 +105,7 @@ function summaryCard(routeId: string): HTMLElement {
 export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLElement {
   const first = findTrip(tt, routeId, r.q, nowEpoch());
   if (typeof first === 'string') return problem(first);
-  track('ride_go');
+  track('ride_go', { q: routeId });
   // Pin the bus we started with, so the screen keeps following it after it leaves the stop.
   const fixed = first;
   const p = tt.patterns[fixed.pattern]!;
