@@ -169,3 +169,16 @@ body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; le
 .results { border-radius: 18px; }
 .toast { background: var(--deep); color: #eaf7ef; bottom: calc(76px + env(safe-area-inset-bottom)); }
 main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+/* places search and map pin picker */
+.placebox { list-style: none; padding: 0; }
+.placeopt { padding: 12px; border-radius: 10px; cursor: pointer; } .placeopt:hover, .placeopt:focus { background: var(--bg); }
+.placeopt small { color: var(--muted); }
+.noscroll { overflow: hidden; }
+.pinpick { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; }
+.pinbar { display: flex; justify-content: space-between; align-items: center; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: var(--deep); color: #eaf7ef; }
+.pinbar .btn { min-height: 38px; }
+.pinbody { position: relative; flex: 1; min-height: 0; }
+.pinbody .map { height: 100%; }
+.pincross { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); font-size: 2.2rem; pointer-events: none; filter: drop-shadow(0 3px 3px #0006); }
+.pinfoot { padding: 10px 14px calc(14px + env(safe-area-inset-bottom)); background: var(--card); }

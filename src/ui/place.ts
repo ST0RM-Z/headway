@@ -1,12 +1,16 @@
 import type { LatLon, Timetable } from '../core/types.ts';
 import { searchStopIndices } from '../core/index.ts';
 import { clear, debounce, h } from './dom.ts';
+import { nameSpot, searchPlaces } from './geocode.ts';
+import { pickOnMap } from './pin.ts';
 
 /** A chosen origin or destination. Stops are saved by id so links survive a schedule update. */
 export type Place = { kind: 'stop'; id: string; name: string } | { kind: 'gps'; lat: number; lon: number; name: string };
 
 export function encodePlace(p: Place): string {
-  return p.kind === 'stop' ? `s:${p.id}` : `g:${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  if (p.kind === 'stop') return `s:${p.id}`;
+  const base = `g:${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  return p.name && p.name !== 'My location' ? `${base}|${encodeURIComponent(p.name).slice(0, 80)}` : base;
 }
 
 export function decodePlace(tt: Timetable, text: string | null): Place | null {
@@ -17,8 +21,11 @@ export function decodePlace(tt: Timetable, text: string | null): Place | null {
     return s ? { kind: 'stop', id, name: s.name } : null;
   }
   if (text.startsWith('g:')) {
-    const [lat, lon] = text.slice(2).split(',').map(Number);
-    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat!) <= 90 && Math.abs(lon!) <= 180) return { kind: 'gps', lat: lat!, lon: lon!, name: 'My location' };
+    const [coords = '', label] = text.slice(2).split('|');
+    const [lat, lon] = coords.split(',').map(Number);
+    let name = 'My location';
+    try { if (label) name = decodeURIComponent(label); } catch { /* keep default */ }
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat!) <= 90 && Math.abs(lon!) <= 180) return { kind: 'gps', lat: lat!, lon: lon!, name };
   }
   return null;
 }
@@ -57,7 +64,7 @@ export type Picker = { el: HTMLElement; get: () => Place | null; set: (p: Place 
 
 export function placePicker(tt: Timetable, label: string, initial: Place | null, onChange: () => void): Picker {
   let value = initial;
-  const input = h('input', { type: 'search', placeholder: `${label}: stop or area`, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': label, enterKeyHint: 'search' });
+  const input = h('input', { type: 'search', placeholder: `${label}: place, address or stop`, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': label, enterKeyHint: 'search' });
   const list = h('ul', { class: 'suggest', role: 'listbox', hidden: true });
   const note = h('p', { class: 'hint', role: 'status' });
   const gps = h('button', { type: 'button', class: 'chip', on: { click: async () => {
@@ -66,6 +73,13 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
     if (r.ok) { choose({ kind: 'gps', lat: r.at.lat, lon: r.at.lon, name: 'My location' }); note.textContent = ''; }
     else note.textContent = r.reason;
   } } }, 'Use my location');
+
+  const pin = h('button', { type: 'button', class: 'chip', on: { click: async () => {
+    const at = await pickOnMap(`${label}: choose on map`);
+    if (!at) return;
+    const name = (await nameSpot(at)) ?? `Pinned spot (${at.lat.toFixed(4)}, ${at.lon.toFixed(4)})`;
+    choose({ kind: 'gps', lat: at.lat, lon: at.lon, name });
+  } } }, 'Choose on map');
 
   function choose(p: Place | null): void {
     value = p;
@@ -80,23 +94,36 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
     if (value && input.value !== value.name) value = null; // typing again discards the earlier choice
     clear(list);
     if (!text) { list.hidden = true; return; }
-    const hits = searchStopIndices(tt, text, 8, lastFix ?? undefined);
-    if (hits.length === 0) {
-      list.appendChild(h('li', { class: 'empty' }, 'No matching stops'));
-    } else {
+    const hits = searchStopIndices(tt, text, 4, lastFix ?? undefined);
+    const placeBox = h('li', { class: 'placebox' });
+    if (hits.length === 0) list.appendChild(h('li', { class: 'empty' }, 'No matching stops'));
+    {
       for (const { stop } of hits) {
         list.appendChild(h('li', { role: 'option', tabIndex: 0, on: {
           click: () => choose({ kind: 'stop', id: stop.id, name: stop.name }),
           keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') choose({ kind: 'stop', id: stop.id, name: stop.name }); },
-        } }, stop.name));
+        } }, h('span', { 'aria-hidden': 'true' }, '🚏 '), stop.name));
       }
     }
+    list.appendChild(placeBox);
     list.hidden = false;
-  }, 250);
+    if (text.length >= 3) {
+      placeBox.appendChild(h('p', { class: 'hint' }, 'Searching places…'));
+      void searchPlaces(text, lastFix).then((found) => {
+        if (input.value.trim() !== text || !placeBox.isConnected) return;
+        clear(placeBox);
+        for (const f of found) {
+          const pick = (): void => choose({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
+          placeBox.appendChild(h('div', { class: 'placeopt', role: 'option', tabIndex: 0, on: { click: pick, keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') pick(); } } },
+            h('span', { 'aria-hidden': 'true' }, '📍 '), h('strong', null, f.name), f.detail ? h('small', null, ` ${f.detail}`) : null));
+        }
+      });
+    }
+  }, 350);
   input.addEventListener('input', refresh);
   if (value) input.value = value.name;
 
-  const el = h('div', { class: 'picker' }, input, list, h('div', { class: 'row' }, gps), note);
+  const el = h('div', { class: 'picker' }, input, list, h('div', { class: 'row' }, gps, pin), note);
   // Typed text with no tapped suggestion counts as the best match, so Enter never dead-ends.
   const get = (): Place | null => {
     if (value) return value;

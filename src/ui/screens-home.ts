@@ -3,7 +3,8 @@ import type { Departure, LatLon, Timetable } from '../core/types.ts';
 import { clear, debounce, h } from './dom.ts';
 import { badge, lookups, stopHref } from './format.ts';
 import { onLeave } from './lifecycle.ts';
-import { lastKnownFix, locate } from './place.ts';
+import { encodePlace, lastKnownFix, locate } from './place.ts';
+import { searchPlaces } from './geocode.ts';
 import { getSaved } from './saved.ts';
 import { AHMEDABAD, addStops, createMap, fit, type MapView } from './map.ts';
 import { scheduleNote } from './banner.ts';
@@ -75,7 +76,17 @@ export function renderHome(tt: Timetable): HTMLElement {
         h('a', { class: 'deps', href: stopHref(stop.id), 'aria-label': `Departures at ${stop.name}` }, 'Buses')));
     }
     results.hidden = false;
-  }, 200);
+    if (text.length >= 3) {
+      void searchPlaces(text, lastKnownFix()).then((found) => {
+        if (input.value.trim() !== text) return;
+        for (const f of found) {
+          const t = encodePlace({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
+          results.appendChild(h('li', null, h('a', { class: 'go', href: `#/go?t=${encodeURIComponent(t)}` },
+            h('span', { class: 'pin', 'aria-hidden': 'true' }, '📍'), h('span', null, f.name, f.detail ? ` · ${f.detail}` : ''), h('small', null, 'Directions'))));
+        }
+      });
+    }
+  }, 350);
   input.addEventListener('input', search);
 
   const feed = h('div', { class: 'feed' });
