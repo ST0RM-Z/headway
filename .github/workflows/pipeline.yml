@@ -24,6 +24,7 @@ permissions:
 
 env:
   NODE_VERSION: '22'
+  GIT_DEFAULT_HASH: sha256   # this repository uses SHA-256 object IDs; checkout's git init must match
 
 jobs:
   # ---------------------------------------------------------------- DEV gate (also runs on every pull request)
