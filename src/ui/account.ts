@@ -41,6 +41,15 @@ export function captureAccountSession(): boolean {
   return true;
 }
 
+/** Is Google switched on for this project? Asked first, so a rider never lands on a raw error page. */
+export async function googleEnabled(): Promise<boolean | null> {
+  try {
+    const r = await fetch(`${BASE}/auth/v1/settings`, { headers: { apikey: REPORTS_KEY } });
+    if (!r.ok) return null;
+    return ((await r.json()) as { external?: { google?: boolean } }).external?.google === true;
+  } catch { return null; }
+}
+
 export function signInWithGoogle(): void {
   location.href = `${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(`${location.origin}/?next=account`)}`;
 }
@@ -123,7 +132,11 @@ export function renderAccount(): HTMLElement {
       h('h2', null, 'Your Headway account'),
       h('p', { class: 'hint' }, 'Pick a username and a picture so other riders see you, not your email. Riding and planning trips always work without an account.'),
       note ? h('p', { class: 'error-text', role: 'alert' }, note) : null,
-      h('button', { class: 'btn go', type: 'button', on: { click: signInWithGoogle } }, 'Continue with Google'),
+      h('button', { class: 'btn go', type: 'button', on: { click: () => void googleEnabled().then((ok) => {
+        if (ok === false) signedOutView('Sign-in is not switched on yet. Please try again later.');
+        else if (ok === null) signedOutView('Could not reach the sign-in service. Check your connection and try again.');
+        else signInWithGoogle();
+      }) } }, 'Continue with Google'),
       h('p', { class: 'hint' }, 'We use Google only to confirm who you are. We never see your Google password, and we do not post anything.')));
 
   const profileView = (s: Sess, existing: Profile | null): void => {
