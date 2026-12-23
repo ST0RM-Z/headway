@@ -5,6 +5,7 @@ import { badge, lookups, stopHref } from './format.ts';
 import { onLeave } from './lifecycle.ts';
 import { encodePlace, lastKnownFix, locate } from './place.ts';
 import { searchPlaces } from './geocode.ts';
+import { searchBuiltIn } from './places-index.ts';
 import { getSaved } from './saved.ts';
 import { AHMEDABAD, addStops, createMap, fit, type MapView } from './map.ts';
 import { scheduleNote } from './banner.ts';
@@ -77,7 +78,8 @@ export function renderHome(tt: Timetable): HTMLElement {
     }
     results.hidden = false;
     if (text.length >= 3) {
-      void searchPlaces(text, lastKnownFix()).then((found) => {
+      void Promise.all([searchBuiltIn(text, lastKnownFix()), searchPlaces(text, lastKnownFix())]).then(([own, online]) => {
+        const found = [...own, ...online.filter((f) => !own.some((o) => o.name.toLowerCase() === f.name.toLowerCase() && Math.abs(o.lat - f.lat) < 0.002))].slice(0, 6);
         if (input.value.trim() !== text) return;
         for (const f of found) {
           const t = encodePlace({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });

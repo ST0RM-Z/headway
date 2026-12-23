@@ -13,6 +13,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "demo": "node --experimental-strip-types scripts/make-demo.ts",
+    "places": "node --experimental-strip-types scripts/build-places.ts",
     "data": "node --experimental-strip-types scripts/build-data.ts",
     "bench": "node --experimental-strip-types scripts/bench.ts"
   },

@@ -2,6 +2,7 @@ import type { LatLon, Timetable } from '../core/types.ts';
 import { searchStopIndices } from '../core/index.ts';
 import { clear, debounce, h } from './dom.ts';
 import { nameSpot, searchMore, searchPlaces } from './geocode.ts';
+import { searchBuiltIn } from './places-index.ts';
 import { pickOnMap } from './pin.ts';
 
 /** A chosen origin or destination. Stops are saved by id so links survive a schedule update. */
@@ -109,7 +110,9 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
     list.hidden = false;
     if (text.length >= 3) {
       placeBox.appendChild(h('p', { class: 'hint' }, 'Searching places…'));
-      void searchPlaces(text, lastFix).then((found) => {
+      void Promise.all([searchBuiltIn(text, lastFix), searchPlaces(text, lastFix)]).then(([own, online]) => {
+        const seenAt = new Set(own.map((f) => `${f.name.toLowerCase()}|${f.lat.toFixed(3)}|${f.lon.toFixed(3)}`));
+        const found = [...own, ...online.filter((f) => !seenAt.has(`${f.name.toLowerCase()}|${f.lat.toFixed(3)}|${f.lon.toFixed(3)}`))].slice(0, 7);
         if (input.value.trim() !== text || !placeBox.isConnected) return;
         clear(placeBox);
         const addOpt = (f: { name: string; detail: string; lat: number; lon: number }): void => {

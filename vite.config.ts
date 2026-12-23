@@ -32,11 +32,17 @@ export default defineConfig({
       workbox: {
         // The timetable is large; precache it so the app works fully offline after first load.
         globPatterns: ['**/*.{js,mjs,css,html,png,svg,webmanifest,json}'],
+        globIgnores: ['places.json'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         // Map tiles and styles: remember what has been viewed so visited areas still draw offline.
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.endsWith('/places.json'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'places', expiration: { maxEntries: 1 }, cacheableResponse: { statuses: [200] } },
+          },
           {
             urlPattern: ({ url }) => url.hostname === 'tiles.openfreemap.org',
             handler: 'StaleWhileRevalidate',

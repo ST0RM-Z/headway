@@ -5,3 +5,4 @@ public/data/*
 !public/data/.gitkeep
 data-src/
 *.log
+public/places.json
