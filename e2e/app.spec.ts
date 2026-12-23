@@ -494,6 +494,101 @@ test('first open: Allow location asks the browser, and nothing is asked when it 
   await granted.close(); await ctx.close();
 });
 
+// One ride per kind of vehicle, from the demo timetable: a city bus (D2), a BRTS line (D1) and the metro (M1).
+const TT = JSON.parse(readFileSync('public/demo/timetable.json', 'utf8')) as { stops: [string, string, number, number][]; routes: [string, string, string, string][]; patterns: { r: number; s: number[] }[] };
+const firstStopOf = (routeId: string): { pattern: number; at: string } => {
+  const r = TT.routes.findIndex((x) => x[0] === routeId);
+  const pattern = TT.patterns.findIndex((x) => x.r === r);
+  return { pattern, at: TT.stops[TT.patterns[pattern]!.s[0]!]![0] };
+};
+for (const [routeId, vehicle] of [['D2', 'bus'], ['D1', 'bus'], ['M1', 'train']] as const) {
+  test(`ride ${routeId}: the four questions appear once the ${vehicle} has left, and the answers are sent with the line`, async ({ page }) => {
+    const sent: Record<string, unknown>[] = [];
+    await page.route('**/rest/v1/ride_reports', (route) => { sent.push(JSON.parse(route.request().postData() ?? '{}')); return route.fulfill({ status: 201, body: '' }); });
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+    const { pattern, at } = firstStopOf(routeId);
+    await page.goto(`/#/ride/${routeId}?p=${pattern}&at=${at}`);
+    await expect(page.getByText(/leaves .* in \d+ min/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: "How's your ride?" })).toHaveCount(0); // not before it has left
+    await page.clock.fastForward('00:45:00');
+    await expect(page.getByRole('heading', { name: "How's your ride?" })).toBeVisible();
+    // The set questions, in order, with the words riders read. The wording follows the vehicle.
+    const asks = ['How much space is there?', 'How is the ride?', `Was the ${vehicle} on time?`, 'How clean is it?'];
+    for (const a of asks) await expect(page.getByRole('group', { name: a })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await page.getByRole('group', { name: asks[0]! }).getByRole('button', { name: 'Standing only' }).click();
+    await page.getByRole('group', { name: asks[1]! }).getByRole('button', { name: 'Smooth' }).click();
+    await page.getByRole('group', { name: asks[2]! }).getByRole('button', { name: 'A bit late' }).click();
+    await page.getByRole('group', { name: asks[3]! }).getByRole('button', { name: 'Clean' }).click();
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText(/Thank you/)).toBeVisible();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ route_id: routeId, stop_id: at, crowding: 3, ride: 1, timing: 2, cleanliness: 1 });
+    expect(typeof sent[0]!.device_id).toBe('string');
+    expect(Object.keys(sent[0]!).sort()).toEqual(['cleanliness', 'crowding', 'device_id', 'ride', 'route_id', 'stop_id', 'timing']); // nothing else about the rider
+  });
+}
+
+test('Go and Share my ride only open shortly before the bus leaves', async ({ page }) => {
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const { pattern, at } = firstStopOf('D2');
+  await page.clock.install({ time: new Date(`${today}T04:00:00+05:30`) }); // hours before the first bus
+  await page.goto(`/#/line/D2?p=${pattern}&at=${at}`);
+  await expect(page.getByText(/Go opens at .*30 minutes before the bus leaves/)).toBeVisible();
+  await expect(page.locator('a.btn.go')).toHaveCount(0);
+  await page.goto(`/#/ride/D2?p=${pattern}&at=${at}`);
+  await expect(page.getByText(/Sharing your ride opens at/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Share my ride/ })).toHaveCount(0);
+  await page.clock.fastForward('01:40:00'); // now within 30 minutes of the first bus
+  await expect(page.getByRole('button', { name: /Share my ride/ })).toBeVisible();
+});
+
+// A simulated journey: the phone's GPS walks along each line's stops, one fix at a time.
+for (const [routeId, vehicle] of [['D2', 'bus'], ['D1', 'bus'], ['M1', 'train']] as const) {
+  test(`simulated GPS on ${routeId}: sharing sends growing distance only, and stops when the ${vehicle} arrives`, async ({ browser }) => {
+    const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+    await ctx.route('**/*.supabase.co/**', fakeBackend);
+    await ctx.route('**/tiles.openfreemap.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: BLANK_STYLE }));
+    await ctx.addInitScript((tok) => {
+      localStorage.setItem('headway.locask', '1');
+      localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'me@example.com' }));
+      (window as unknown as { __cb: PositionCallback[] }).__cb = [];
+      navigator.geolocation.watchPosition = (ok: PositionCallback) => { (window as unknown as { __cb: PositionCallback[] }).__cb.push(ok); return 1; };
+    }, fakeToken);
+    const page = await ctx.newPage();
+    const pings: { progress: number; body: string }[] = []; let deleted = 0;
+    await page.route('**/rest/v1/live_pings**', (route) => {
+      const m = route.request().method();
+      if (m === 'POST') { const body = route.request().postData() ?? ''; pings.push({ progress: (JSON.parse(body) as { progress: number }).progress, body }); }
+      if (m === 'DELETE') deleted++;
+      return route.fulfill({ status: 201, body: '' });
+    });
+    const { pattern, at } = firstStopOf(routeId);
+    const path = TT.patterns[pattern]!.s.map((i) => TT.stops[i]!);
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+    await page.goto(`/#/ride/${routeId}?p=${pattern}&at=${at}`);
+    await page.getByRole('button', { name: /Share my ride/ }).click();
+    const fix = (lat: number, lon: number): Promise<void> => page.evaluate(([la, lo]) => { for (const cb of (window as unknown as { __cb: PositionCallback[] }).__cb) cb({ coords: { latitude: la, longitude: lo, accuracy: 10 } } as GeolocationPosition); }, [lat, lon] as [number, number]);
+    // Stand at each stop in turn, 15 s apart (the app sends at most once every 10 s).
+    for (const stop of path) { await fix(stop[2], stop[3]); await page.clock.fastForward('00:00:15'); }
+    await expect.poll(() => pings.length).toBeGreaterThanOrEqual(path.length - 1);
+    const progress = pings.map((x) => x.progress);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b)); // only ever forward
+    expect(progress[progress.length - 1]!).toBeGreaterThan(progress[0]! + 500);
+    for (const x of pings) { expect(x.body).not.toMatch(/lat|lon/); expect(Object.keys(JSON.parse(x.body) as object).sort()).toEqual(['progress', 'trip_key', 'user_id']); }
+    // The journey ends: sharing stops, the row is deleted, and the button offers to start again.
+    await page.clock.fastForward('03:00:00');
+    await expect.poll(() => deleted).toBeGreaterThan(0);
+    const before = pings.length;
+    await fix(path[0]![2], path[0]![3]);
+    await page.clock.fastForward('00:00:30');
+    expect(pings.length).toBe(before); // nothing is sent after the trip ends
+    await ctx.close();
+  });
+}
+
 test('plan: signed out, there are no saved-place shortcuts and no request for them', async ({ page }) => {
   let asked = 0;
   await page.route('**/rest/v1/saved_places**', (route) => { asked++; return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }); });

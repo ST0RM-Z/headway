@@ -8,6 +8,7 @@ import { feedbackCard, fetchSummary, summaryText } from './feedback.ts';
 import { createMap } from './map.ts';
 import { drawRide } from './map.ts';
 import { signedIn } from './account.ts';
+import { goOpen, goOpensAt } from './go-window.ts';
 import { startPoller } from './poller.ts';
 import { fetchBus, startSharing, tripKey, type Sharing } from './live.ts';
 
@@ -85,8 +86,9 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     h('section', { class: 'card' },
       h('p', { class: 'hint' }, t.toPos > 0 ? `Getting off at ${tt.stops[p.stops[t.toPos]!]!.name}: ${stopsBetween} stop${stopsBetween === 1 ? '' : 's'}, about ${minutes((t.times[t.toPos] as number) - t.departure.departs)} min.` : 'Tap the stop where you want to get off.'),
       h('ol', { class: 'stoplist' }, rows)),
-    h('div', { class: 'gobar' },
-      h('a', { class: 'btn go', href: rideHref(routeId, t.pattern, boardStop.id, toId && t.toPos > 0 ? toId : undefined) }, 'Go')),
+    h('div', { class: 'gobar' }, goOpen(t.departure.departs, now)
+      ? h('a', { class: 'btn go', href: rideHref(routeId, t.pattern, boardStop.id, toId && t.toPos > 0 ? toId : undefined) }, 'Go')
+      : h('p', { class: 'hint gowait', role: 'status' }, `Go opens at ${clockOf(goOpensAt(t.departure.departs))}, 30 minutes before the ${vehicleOf(tt, p.route)} leaves.`)),
     summaryCard(routeId),
     h('p', { class: 'hint' }, 'Scheduled times, not live.'));
 }
@@ -216,12 +218,14 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       rows.push(h('li', { class: `stoprow${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}${i < end ? ' ontrip' : ''}` },
         h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'nm' }, tt.stops[p.stops[i]!]!.name, isNow ? h('small', null, `${cap(vh)} should be here`) : null), h('span', { class: 'tm' }, clockOf(times[i] as number))));
     }
-    body.appendChild(h('section', { class: 'card ridemapcard' }, mapBox, liveNote, shareBtn, shareNote));
+    // Sharing is offered only close to departure (and kept for anyone already sharing).
+    const shareOpen = !!sharing || goOpen(times[fixed.pos] as number, now);
+    body.appendChild(h('section', { class: 'card ridemapcard' }, mapBox, liveNote, shareOpen ? [shareBtn, shareNote] : h('p', { class: 'hint', role: 'status' }, `Sharing your ride opens at ${clockOf(goOpensAt(times[fixed.pos] as number))}.`)));
     body.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));
     body.appendChild(h('p', { class: 'hint' }, `Times follow the schedule, not live. The ${vh} may be early or late.`));
     if (departed && feedbackState === 'idle') {
       feedbackState = 'shown';
-      slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; }));
+      slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; }, vh));
     }
     body.appendChild(slot);
     body.appendChild(h('a', { class: 'btn ghost', href: arrived || finished ? '#/' : lineHref(routeId, fixed.pattern, boardStop.id, r.q.get('to') ?? undefined) }, arrived || finished ? 'Done' : 'End journey'));

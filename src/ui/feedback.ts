@@ -11,6 +11,9 @@ export const QUESTIONS: Question[] = [
   { key: 'cleanliness', ask: 'How clean is it?', options: [{ value: 1, label: 'Clean' }, { value: 2, label: 'Okay' }, { value: 3, label: 'Dirty' }] },
 ];
 
+/** The questions with the timing one worded for the vehicle riders are on ("bus" or "train"). */
+export const questionsFor = (vehicle: string): Question[] => QUESTIONS.map((q) => (q.key === 'timing' ? { ...q, ask: `Was the ${vehicle} on time?` } : q));
+
 export type Report = { route_id: string; stop_id?: string; crowding?: number; ride?: number; timing?: number; cleanliness?: number };
 
 const OUTBOX = 'headway.outbox';
@@ -81,7 +84,7 @@ export function summaryText(s: Summary): string {
 }
 
 /** "How's your ride?": optional multiple-choice answers, sent anonymously. */
-export function feedbackCard(routeId: string, stopId: string, onDone: () => void): HTMLElement {
+export function feedbackCard(routeId: string, stopId: string, onDone: () => void, vehicle = 'bus'): HTMLElement {
   const picked: Partial<Record<Question['key'], number>> = {};
   const card = h('section', { class: 'card feedback' });
   const send = h('button', { class: 'btn', type: 'button', disabled: true, on: { click: () => {
@@ -90,7 +93,7 @@ export function feedbackCard(routeId: string, stopId: string, onDone: () => void
     onDone();
   } } }, 'Send');
   card.append(h('h3', null, "How's your ride?"), h('p', { class: 'hint' }, 'Optional and anonymous. Answer any you like.'));
-  for (const q of QUESTIONS) {
+  for (const q of questionsFor(vehicle)) {
     const row = h('div', { class: 'chips', role: 'group', 'aria-label': q.ask });
     for (const o of q.options) {
       const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': 'false', on: { click: () => {
