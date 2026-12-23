@@ -42,6 +42,8 @@ jobs:
         run: npm run check:data
       - name: Type check
         run: npm run typecheck
+      - name: Dependency audit (no known high-severity problems in what ships to riders)
+        run: npm audit --omit=dev --audit-level=high
       - name: Unit tests
         run: npm test
       - name: Build (dev)
