@@ -64,6 +64,37 @@ export async function searchPlaces(text: string, near?: LatLon | null): Promise<
   }
 }
 
+/**
+ * Second opinion from OpenStreetMap's own search (Nominatim). Its usage policy forbids search-as-you-type,
+ * so this runs only when the person taps "Search more", at most once per tap.
+ */
+export async function searchMore(text: string): Promise<Found[]> {
+  const q = text.trim();
+  if (q.length < 2) return [];
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=in&accept-language=en&viewbox=${AREA.w},${AREA.n},${AREA.e},${AREA.s}&bounded=1&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { signal: ctl.signal });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as { lat: string; lon: string; name?: string; display_name?: string }[];
+    const out: Found[] = [];
+    for (const r of rows) {
+      const at = { lat: Number(r.lat), lon: Number(r.lon) };
+      if (!Number.isFinite(at.lat) || !Number.isFinite(at.lon) || !inArea(at)) continue;
+      const parts = (r.display_name ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      const name = r.name || parts[0];
+      if (!name) continue;
+      out.push({ name, detail: parts.slice(1, 3).join(', '), ...at });
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Names a dropped pin ("Sola Road, Ghatlodia"). Resolves null when unavailable. */
 export async function nameSpot(at: LatLon): Promise<string | null> {
   const ctl = new AbortController();

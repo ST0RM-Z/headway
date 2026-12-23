@@ -1,7 +1,7 @@
 import type { LatLon, Timetable } from '../core/types.ts';
 import { searchStopIndices } from '../core/index.ts';
 import { clear, debounce, h } from './dom.ts';
-import { nameSpot, searchPlaces } from './geocode.ts';
+import { nameSpot, searchMore, searchPlaces } from './geocode.ts';
 import { pickOnMap } from './pin.ts';
 
 /** A chosen origin or destination. Stops are saved by id so links survive a schedule update. */
@@ -112,11 +112,23 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
       void searchPlaces(text, lastFix).then((found) => {
         if (input.value.trim() !== text || !placeBox.isConnected) return;
         clear(placeBox);
-        for (const f of found) {
+        const addOpt = (f: { name: string; detail: string; lat: number; lon: number }): void => {
           const pick = (): void => choose({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
           placeBox.appendChild(h('div', { class: 'placeopt', role: 'option', tabIndex: 0, on: { click: pick, keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') pick(); } } },
             h('span', { 'aria-hidden': 'true' }, '📍 '), h('strong', null, f.name), f.detail ? h('small', null, ` ${f.detail}`) : null));
-        }
+        };
+        found.forEach(addOpt);
+        const more = h('div', { class: 'placeopt', role: 'button', tabIndex: 0, on: { click: () => void runMore(), keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') void runMore(); } } },
+          h('span', { 'aria-hidden': 'true' }, '🔎 '), found.length ? 'Search more places' : `No places found for “${text}”. Tap to search more`);
+        const runMore = async (): Promise<void> => {
+          more.textContent = 'Searching…';
+          const extra = await searchMore(text);
+          if (input.value.trim() !== text || !placeBox.isConnected) return;
+          clear(placeBox);
+          extra.forEach(addOpt);
+          placeBox.appendChild(h('p', { class: 'hint' }, extra.length ? 'Not the one? Try the area name, or use Choose on map.' : 'Nothing found. Try the area or road name (for example “South Bopal”), or use Choose on map.'));
+        };
+        placeBox.appendChild(more);
       });
     }
   }, 350);
