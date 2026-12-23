@@ -1,10 +1,11 @@
+import { icon } from './icons.ts';
 import { distanceMetres, nextDepartures, nowEpoch, searchStopIndices, formatClock, localParts } from '../core/index.ts';
 import type { Departure, LatLon, Timetable } from '../core/types.ts';
 import { clear, debounce, h } from './dom.ts';
 import { badge, lookups, stopHref } from './format.ts';
 import { onLeave } from './lifecycle.ts';
 import { encodePlace, lastKnownFix, locate } from './place.ts';
-import { searchPlaces } from './geocode.ts';
+import { searchPlaces, type Found } from './geocode.ts';
 import { searchBuiltIn } from './places-index.ts';
 import { getSaved } from './saved.ts';
 import { AHMEDABAD, addStops, createMap, fit, type MapView } from './map.ts';
@@ -65,30 +66,40 @@ function nearest(tt: Timetable, at: LatLon, n: number): { index: number; m: numb
 export function renderHome(tt: Timetable): HTMLElement {
   const results = h('ul', { class: 'results', hidden: true });
   const input = h('input', { type: 'search', placeholder: 'Where to?', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': 'Where to?', enterKeyHint: 'search' });
-  const search = debounce(() => {
+  // Offline results show on every keystroke; the online lookup waits for a short pause and fills in after.
+  let seq = 0;
+  const shown = new Set<string>();
+  const addPlace = (f: Found): void => {
+    const key = `${f.name.toLowerCase()}|${f.lat.toFixed(3)}|${f.lon.toFixed(3)}`;
+    if (shown.has(key) || shown.size >= 8) return;
+    shown.add(key);
+    const t = encodePlace({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
+    results.appendChild(h('li', null, h('a', { class: 'go', href: `#/go?t=${encodeURIComponent(t)}` },
+      h('span', { class: 'pin', 'aria-hidden': 'true' }, icon('nearby', 18)), h('span', null, f.name, f.detail ? ` · ${f.detail}` : ''), h('small', null, 'Directions'))));
+  };
+  const online = debounce((text: string, id: number) => {
+    if (id !== seq) return;
+    void searchPlaces(text, lastKnownFix()).then((rows) => { if (id === seq) rows.forEach(addPlace); });
+  }, 300);
+  const search = (): void => {
     const text = input.value.trim();
+    const id = ++seq;
+    shown.clear();
     clear(results);
     if (!text) { results.hidden = true; return; }
     const hits = searchStopIndices(tt, text, 8, lastKnownFix() ?? undefined);
     if (hits.length === 0) results.appendChild(h('li', { class: 'empty' }, 'No matching stops'));
     for (const { stop } of hits) {
       results.appendChild(h('li', null,
-        h('a', { class: 'go', href: `#/go?t=${encodeURIComponent(`s:${stop.id}`)}` }, h('span', { class: 'pin', 'aria-hidden': 'true' }, '📍'), h('span', null, stop.name), h('small', null, 'Directions')),
+        h('a', { class: 'go', href: `#/go?t=${encodeURIComponent(`s:${stop.id}`)}` }, h('span', { class: 'pin', 'aria-hidden': 'true' }, icon('bus', 18)), h('span', null, stop.name), h('small', null, 'Directions')),
         h('a', { class: 'deps', href: stopHref(stop.id), 'aria-label': `Departures at ${stop.name}` }, 'Buses')));
     }
     results.hidden = false;
     if (text.length >= 3) {
-      void Promise.all([searchBuiltIn(text, lastKnownFix()), searchPlaces(text, lastKnownFix())]).then(([own, online]) => {
-        const found = [...own, ...online.filter((f) => !own.some((o) => o.name.toLowerCase() === f.name.toLowerCase() && Math.abs(o.lat - f.lat) < 0.002))].slice(0, 6);
-        if (input.value.trim() !== text) return;
-        for (const f of found) {
-          const t = encodePlace({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
-          results.appendChild(h('li', null, h('a', { class: 'go', href: `#/go?t=${encodeURIComponent(t)}` },
-            h('span', { class: 'pin', 'aria-hidden': 'true' }, '📍'), h('span', null, f.name, f.detail ? ` · ${f.detail}` : ''), h('small', null, 'Directions'))));
-        }
-      });
+      void searchBuiltIn(text, lastKnownFix()).then((own) => { if (id === seq) own.forEach(addPlace); });
+      online(text, id);
     }
-  }, 350);
+  };
   input.addEventListener('input', search);
 
   const feed = h('div', { class: 'feed' });
@@ -110,7 +121,7 @@ export function renderHome(tt: Timetable): HTMLElement {
     if (view) fit(view, [r.at, ...nearest(tt, r.at, 3).map((n) => tt.stops[n.index]!)], 70);
     draw();
   };
-  const fab = h('button', { class: 'fab', type: 'button', 'aria-label': 'Show my location', on: { click: () => void where() } }, '◎');
+  const fab = h('button', { class: 'fab', type: 'button', 'aria-label': 'Show my location', on: { click: () => void where() } }, icon('locate', 26));
   const wrap = h('div', { class: 'mapwrap' }, mapEl, fab, status);
   void createMap(mapEl, fix ?? AHMEDABAD, fix ? 15 : 12).then((v) => {
     if (!v) { wrap.classList.add('nomap'); return; }
@@ -151,6 +162,6 @@ export function renderHome(tt: Timetable): HTMLElement {
   const timer = setInterval(draw, 30000);
   onLeave(() => clearInterval(timer));
 
-  wrap.appendChild(h('div', { class: 'floating' }, h('div', { class: 'searchbar' }, h('span', { class: 'mag', 'aria-hidden': 'true' }, '🔍'), input), results));
+  wrap.appendChild(h('div', { class: 'floating' }, h('div', { class: 'searchbar' }, h('span', { class: 'mag', 'aria-hidden': 'true' }, icon('search', 20)), input), results));
   return h('div', { class: 'home' }, wrap, h('div', { class: 'sheet' }, h('div', { class: 'grab', 'aria-hidden': 'true' }), feed));
 }

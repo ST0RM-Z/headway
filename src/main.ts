@@ -1,3 +1,4 @@
+import { icon, type IconName } from './ui/icons.ts';
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
 import { loadTimetable, DataMissingError } from './data.ts';
@@ -18,18 +19,18 @@ function parseHash(): HashRoute {
   return { path: p.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs) };
 }
 
-const TABS: [string, string, string, string][] = [
-  ['home', 'Nearby', '#/', '📍'],
-  ['plan', 'Go', '#/go', '🧭'],
-  ['routes', 'Lines', '#/routes', '🚌'],
+const TABS: [string, string, string, IconName][] = [
+  ['home', 'Nearby', '#/', 'nearby'],
+  ['plan', 'Go', '#/go', 'go'],
+  ['routes', 'Lines', '#/routes', 'lines'],
 ];
 
 function shell(active: string, body: Node): HTMLElement {
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, h('h1', null, h('span', { class: 'logo', 'aria-hidden': 'true' }, '◔'), 'headway'), tt ? scheduleBanner(tt) : null),
+    h('header', { class: 'top' }, h('h1', null, h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: '28', height: '28' }), 'headway'), tt ? scheduleBanner(tt) : null),
     h('main', { id: 'main' }, body),
     h('nav', { class: 'tabs', 'aria-label': 'Sections' },
-      TABS.map(([id, label, href, icon]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, h('span', { class: 'ti', 'aria-hidden': 'true' }, icon), label))),
+      TABS.map(([id, label, href, ic]) => h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, h('span', { class: 'ti' }, icon(ic, 24)), label))),
   );
 }
 

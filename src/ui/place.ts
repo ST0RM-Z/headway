@@ -1,7 +1,8 @@
+import { icon } from './icons.ts';
 import type { LatLon, Timetable } from '../core/types.ts';
 import { searchStopIndices } from '../core/index.ts';
 import { clear, debounce, h } from './dom.ts';
-import { nameSpot, searchMore, searchPlaces } from './geocode.ts';
+import { nameSpot, searchMore, searchPlaces, type Found } from './geocode.ts';
 import { searchBuiltIn } from './places-index.ts';
 import { pickOnMap } from './pin.ts';
 
@@ -90,51 +91,61 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
     onChange();
   }
 
-  const refresh = debounce(() => {
+  // Offline results (stops, built-in places) show on every keystroke; only the online lookup waits for a pause in typing.
+  let seq = 0;
+  const refresh = (): void => {
     const text = input.value.trim();
     if (value && input.value !== value.name) value = null; // typing again discards the earlier choice
     clear(list);
+    const id = ++seq;
     if (!text) { list.hidden = true; return; }
     const hits = searchStopIndices(tt, text, 4, lastFix ?? undefined);
-    const placeBox = h('li', { class: 'placebox' });
     if (hits.length === 0) list.appendChild(h('li', { class: 'empty' }, 'No matching stops'));
-    {
-      for (const { stop } of hits) {
-        list.appendChild(h('li', { role: 'option', tabIndex: 0, on: {
-          click: () => choose({ kind: 'stop', id: stop.id, name: stop.name }),
-          keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') choose({ kind: 'stop', id: stop.id, name: stop.name }); },
-        } }, h('span', { 'aria-hidden': 'true' }, '🚏 '), stop.name));
-      }
+    for (const { stop } of hits) {
+      list.appendChild(h('li', { role: 'option', tabIndex: 0, on: {
+        click: () => choose({ kind: 'stop', id: stop.id, name: stop.name }),
+        keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') choose({ kind: 'stop', id: stop.id, name: stop.name }); },
+      } }, icon('bus', 16), ' ', stop.name));
     }
+    const placeBox = h('li', { class: 'placebox' });
     list.appendChild(placeBox);
     list.hidden = false;
-    if (text.length >= 3) {
-      placeBox.appendChild(h('p', { class: 'hint' }, 'Searching places…'));
-      void Promise.all([searchBuiltIn(text, lastFix), searchPlaces(text, lastFix)]).then(([own, online]) => {
-        const seenAt = new Set(own.map((f) => `${f.name.toLowerCase()}|${f.lat.toFixed(3)}|${f.lon.toFixed(3)}`));
-        const found = [...own, ...online.filter((f) => !seenAt.has(`${f.name.toLowerCase()}|${f.lat.toFixed(3)}|${f.lon.toFixed(3)}`))].slice(0, 7);
-        if (input.value.trim() !== text || !placeBox.isConnected) return;
-        clear(placeBox);
-        const addOpt = (f: { name: string; detail: string; lat: number; lon: number }): void => {
-          const pick = (): void => choose({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
-          placeBox.appendChild(h('div', { class: 'placeopt', role: 'option', tabIndex: 0, on: { click: pick, keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') pick(); } } },
-            h('span', { 'aria-hidden': 'true' }, '📍 '), h('strong', null, f.name), f.detail ? h('small', null, ` ${f.detail}`) : null));
-        };
-        found.forEach(addOpt);
-        const more = h('div', { class: 'placeopt', role: 'button', tabIndex: 0, on: { click: () => void runMore(), keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') void runMore(); } } },
-          h('span', { 'aria-hidden': 'true' }, '🔎 '), found.length ? 'Search more places' : `No places found for “${text}”. Tap to search more`);
-        const runMore = async (): Promise<void> => {
-          more.textContent = 'Searching…';
-          const extra = await searchMore(text);
-          if (input.value.trim() !== text || !placeBox.isConnected) return;
-          clear(placeBox);
-          extra.forEach(addOpt);
-          placeBox.appendChild(h('p', { class: 'hint' }, extra.length ? 'Not the one? Try the area name, or use Choose on map.' : 'Nothing found. Try the area or road name (for example “South Bopal”), or use Choose on map.'));
-        };
-        placeBox.appendChild(more);
-      });
-    }
-  }, 350);
+    if (text.length < 3) return;
+
+    const seen = new Set<string>();
+    const optsEl = h('div');
+    const moreEl = h('div');
+    placeBox.append(optsEl, moreEl);
+    const live = (): boolean => id === seq && placeBox.isConnected;
+    const addOpt = (f: { name: string; detail: string; lat: number; lon: number }): void => {
+      const key = `${f.name.toLowerCase()}|${f.lat.toFixed(3)}|${f.lon.toFixed(3)}`;
+      if (seen.has(key) || seen.size >= 8) return;
+      seen.add(key);
+      const pick = (): void => choose({ kind: 'gps', lat: f.lat, lon: f.lon, name: f.name });
+      optsEl.appendChild(h('div', { class: 'placeopt', role: 'option', tabIndex: 0, on: { click: pick, keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') pick(); } } },
+        icon('nearby', 16), ' ', h('strong', null, f.name), f.detail ? h('small', null, ` ${f.detail}`) : null));
+    };
+    const runMore = async (): Promise<void> => {
+      moreEl.textContent = 'Searching…';
+      const extra = await searchMore(text);
+      if (!live()) return;
+      clear(placeBox);
+      extra.forEach(addOpt);
+      placeBox.appendChild(optsEl);
+      placeBox.appendChild(h('p', { class: 'hint' }, extra.length ? 'Not the one? Try the area name, or use Choose on map.' : 'Nothing found. Try the area or road name (for example “South Bopal”), or use Choose on map.'));
+    };
+    const renderMore = (): void => {
+      clear(moreEl);
+      moreEl.appendChild(h('div', { class: 'placeopt', role: 'button', tabIndex: 0, on: { click: () => void runMore(), keydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') void runMore(); } } },
+        icon('search', 16), ' ', seen.size ? 'Search more places' : `No places found for “${text}”. Tap to search more`));
+    };
+    void searchBuiltIn(text, lastFix).then((own) => { if (!live()) return; own.forEach(addOpt); renderMore(); });
+    onlineLookup(text, id, (rows) => { if (!live()) return; rows.forEach(addOpt); renderMore(); });
+  };
+  const onlineLookup = debounce((text: string, id: number, done: (rows: Found[]) => void) => {
+    if (id !== seq) return;
+    void searchPlaces(text, lastFix).then((rows) => { if (id === seq) done(rows); });
+  }, 300);
   input.addEventListener('input', refresh);
   if (value) input.value = value.name;
 

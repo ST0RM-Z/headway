@@ -1,3 +1,4 @@
+import { icon } from './icons.ts';
 import { NoNearbyStopsError, dayLabel, formatClock, formatDuration, isDayCovered, localParts, midnightEpoch, nowEpoch, parseClock, planTrip, dayNumToYmd, ymdToDayNum } from '../core/index.ts';
 import type { Itinerary, Leg, Timetable } from '../core/types.ts';
 import { h } from './dom.ts';
@@ -117,7 +118,7 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
 function legLine(tt: Timetable, l: Leg, today: number): HTMLElement {
   if (l.kind === 'walk') {
     const target = l.toStop !== undefined ? tt.stops[l.toStop]!.name : 'your destination';
-    return h('li', { class: 'leg walk' }, h('span', { class: 'icon', 'aria-hidden': 'true' }, '🚶'), h('div', null, `Walk ${formatDuration(l.seconds)} to `, l.toStop !== undefined ? h('a', { href: stopHref(tt.stops[l.toStop]!.id) }, target) : target));
+    return h('li', { class: 'leg walk' }, h('span', { class: 'icon', 'aria-hidden': 'true' }, icon('walk', 20)), h('div', null, `Walk ${formatDuration(l.seconds)} to `, l.toStop !== undefined ? h('a', { href: stopHref(tt.stops[l.toStop]!.id) }, target) : target));
   }
   const from = tt.stops[l.fromStop]!, to = tt.stops[l.toStop]!;
   const n = l.stops.length - 1;
@@ -155,7 +156,7 @@ function itineraryCard(tt: Timetable, it: Itinerary, today: number, open: boolea
   const chain: Node[] = [];
   it.legs.forEach((l, i) => {
     if (i > 0) chain.push(h('span', { class: 'sep', 'aria-hidden': 'true' }, '›'));
-    chain.push(l.kind === 'walk' ? h('span', { class: 'walkchip' }, `🚶 ${Math.max(1, Math.round(l.seconds / 60))}`) : badge(tt, l.route));
+    chain.push(l.kind === 'walk' ? h('span', { class: 'walkchip' }, icon('walk', 14), ` ${Math.max(1, Math.round(l.seconds / 60))}`) : badge(tt, l.route));
   });
   const summary = h('summary', null,
     h('div', { class: 'top' },

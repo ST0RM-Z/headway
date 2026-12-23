@@ -1,8 +1,8 @@
 import { routeLabel } from '../core/index.ts';
 import { MODES, MODE_LABEL, type Mode, type Timetable } from '../core/types.ts';
 import { h } from './dom.ts';
+import { modeIcon } from './icons.ts';
 
-export const MODE_ICON: Record<Mode, string> = { bus: '🚌', brts: '🚍', metro: '🚇' };
 
 /** Kinds of service this timetable actually has, in a fixed order. */
 export function modesIn(tt: Timetable): Mode[] {
@@ -20,7 +20,7 @@ export function routeColor(tt: Timetable, route: number): string {
 
 export function badge(tt: Timetable, route: number): HTMLElement {
   const mode = tt.routes[route]!.mode;
-  return h('span', { class: 'badge', title: MODE_LABEL[mode], style: `background:${routeColor(tt, route)}` }, h('span', { 'aria-hidden': 'true' }, `${MODE_ICON[mode]} `), routeLabel(tt, route), h('span', { class: 'sr' }, ` (${MODE_LABEL[mode]})`));
+  return h('span', { class: 'badge', title: MODE_LABEL[mode], style: `background:${routeColor(tt, route)}` }, modeIcon(mode, 15), ' ', routeLabel(tt, route), h('span', { class: 'sr' }, ` (${MODE_LABEL[mode]})`));
 }
 
 const indexCache = new WeakMap<Timetable, { stops: Map<string, number>; routes: Map<string, number> }>();
@@ -39,7 +39,7 @@ export function modeChips(tt: Timetable, selected: Set<Mode>, onChange: () => vo
   if (present.length < 2) return null;
   return h('div', { class: 'row', role: 'group', 'aria-label': 'Kinds of transport' }, present.map((m) => {
     const box = h('input', { type: 'checkbox', checked: selected.has(m), on: { change: () => { box.checked ? selected.add(m) : selected.delete(m); onChange(); } } });
-    return h('label', { class: 'chip mode' }, box, ` ${MODE_ICON[m]} ${MODE_LABEL[m]}`);
+    return h('label', { class: 'chip mode' }, box, modeIcon(m, 18), ` ${MODE_LABEL[m]}`);
   }));
 }
 

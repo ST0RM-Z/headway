@@ -1,3 +1,4 @@
+import { icon } from './icons.ts';
 import type { LatLon } from '../core/types.ts';
 import { h } from './dom.ts';
 import { AHMEDABAD, createMap } from './map.ts';
@@ -13,7 +14,7 @@ export function pickOnMap(title: string): Promise<LatLon | null> {
     const use = h('button', { type: 'button', class: 'btn primary', disabled: true, on: { click: () => close(centre()) } }, 'Use this spot');
     const overlay = h('div', { class: 'pinpick', role: 'dialog', 'aria-label': title },
       h('div', { class: 'pinbar' }, h('strong', null, title), h('button', { type: 'button', class: 'btn', on: { click: () => close(null) } }, 'Cancel')),
-      h('div', { class: 'pinbody' }, mapEl, h('div', { class: 'pincross', 'aria-hidden': 'true' }, '📍')),
+      h('div', { class: 'pinbody' }, mapEl, h('div', { class: 'pincross', 'aria-hidden': 'true' }, icon('nearby', 40, 'ico pinico'))),
       h('div', { class: 'pinfoot' }, h('p', { class: 'hint' }, 'Drag the map so the pin sits on the spot.'), use));
     document.body.classList.add('noscroll');
     document.body.appendChild(overlay);

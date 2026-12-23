@@ -125,8 +125,8 @@ input[type=search], input[type=date], input[type=time], select { width: 100%; pa
 .maplibregl-ctrl-attrib { font-size: 10px; }
 
 /* ---------- Refined, Transit-style theme (overrides above) ---------- */
-:root { --bg: #f2f5f3; --card: #fff; --ink: #0e1d15; --muted: #5d6e65; --brand: #1c8a4a; --brand-ink: #fff; --deep: #0f3d24; --line: #e3eae6; --radius: 20px; }
-@media (prefers-color-scheme: dark) { :root { --bg: #08150e; --card: #123020; --ink: #e9f6ee; --muted: #9db8a8; --brand: #4cc47c; --brand-ink: #06210f; --deep: #0a2a18; --line: #1d4730; --shadow: none; } }
+:root { --bg: #f2f5f3; --card: #fff; --ink: #0e1d15; --muted: #5d6e65; --brand: #0a7d55; --brand-ink: #fff; --deep: #0d3b2e; --signal: #f2b705; --bus: #c2410c; --brts: #be185d; --metro: #1d4ed8; --walk: #4b5a52; --line: #e3eae6; --radius: 20px; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d1411; --card: #172019; --ink: #e8f0ec; --muted: #9bb0a6; --brand: #2bc98a; --brand-ink: #06281c; --deep: #0d3b2e; --line: #26352d; --bus: #fb923c; --brts: #f472b6; --metro: #7aa2ff; --walk: #9bb0a6; --shadow: none; } }
 body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: -.005em; }
 .top { padding: calc(10px + env(safe-area-inset-top)) 16px 8px; flex-wrap: nowrap; justify-content: space-between; background: var(--bg); }
 .top h1 { font-size: 1.45rem; font-weight: 800; letter-spacing: -.03em; color: var(--brand); }
@@ -182,3 +182,19 @@ main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .pinbody .map { height: 100%; }
 .pincross { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); font-size: 2.2rem; pointer-events: none; filter: drop-shadow(0 3px 3px #0006); }
 .pinfoot { padding: 10px 14px calc(14px + env(safe-area-inset-bottom)); background: var(--card); }
+
+.top .logo { width: 28px; height: 28px; display: block; }
+.top .logo svg { width: 100%; height: 100%; display: block; }
+
+/* icon set */
+.ico { display: inline-block; vertical-align: -.2em; flex: none; }
+.tabs .ti { display: block; line-height: 0; filter: none; opacity: .65; }
+.tabs a.on .ti { opacity: 1; }
+.badge .ico { vertical-align: -.15em; }
+.fab .ico { display: block; margin: auto; }
+.pincross .ico.pinico { color: var(--brand); fill: #fff; stroke-width: 1.8; }
+.pin .ico { color: var(--brand); }
+.chip.mode .ico { color: var(--muted); }
+.walkchip .ico { vertical-align: -.15em; }
+.leg.walk .icon .ico { color: var(--walk); }
+.searchbar .mag { filter: none; opacity: .8; display: flex; }
