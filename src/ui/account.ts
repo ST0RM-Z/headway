@@ -1,6 +1,6 @@
 import { REPORTS_KEY, SERVICES } from '../config.ts';
 import { clear, h } from './dom.ts';
-import { icon, type IconName } from './icons.ts';
+import { icon } from './icons.ts';
 
 /**
  * Rider accounts. Sign-in is Google only, handled by Supabase Auth (we never see a password).
@@ -11,13 +11,14 @@ const BASE = SERVICES.reports.url;
 type Sess = { access: string; refresh: string; expires: number; uid: string; email: string };
 export type Profile = { user_id: string; username: string; avatar: string; photo_url: string | null };
 
-export const AVATARS: { id: IconName; label: string; bg: string }[] = [
-  { id: 'bus', label: 'Bus', bg: '#8f3b30' },
-  { id: 'brts', label: 'BRTS', bg: '#2f7a4f' },
-  { id: 'metro', label: 'Metro', bg: '#2a5db0' },
-  { id: 'walk', label: 'Walker', bg: '#b0702a' },
-  { id: 'nearby', label: 'Pin', bg: '#6a3fa0' },
-  { id: 'go', label: 'Route', bg: '#1f6f78' },
+/** The ids are stored in the database (and checked there), so they stay; only the picture is an emoji. */
+export const AVATARS: { id: string; label: string; emoji: string; bg: string }[] = [
+  { id: 'bus', label: 'Bus', emoji: '🚌', bg: '#f3d9d4' },
+  { id: 'brts', label: 'BRTS', emoji: '🚍', bg: '#d3ebdd' },
+  { id: 'metro', label: 'Metro', emoji: '🚇', bg: '#d4e1f6' },
+  { id: 'walk', label: 'Walker', emoji: '🚶', bg: '#f5e2c9' },
+  { id: 'nearby', label: 'Pin', emoji: '📍', bg: '#e3d8f1' },
+  { id: 'go', label: 'Route', emoji: '🧭', bg: '#cfe6e9' },
 ];
 
 const claims = (token: string): { sub?: string; email?: string } => {
@@ -27,6 +28,30 @@ const claims = (token: string): { sub?: string; email?: string } => {
 function read(): Sess | null { try { return JSON.parse(localStorage.getItem(KEY) ?? '') as Sess; } catch { return null; } }
 function write(s: Sess | null): void { try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch { /* private mode */ } }
 export const signedIn = (): boolean => read() !== null;
+
+/** The rider's own avatar is remembered on this phone so the top-right icon can show it without a network call. */
+const PKEY = 'headway.prof';
+type Shown = Pick<Profile, 'avatar' | 'photo_url'>;
+function cacheProfile(p: Shown | null): void {
+  try { if (p) localStorage.setItem(PKEY, JSON.stringify({ avatar: p.avatar, photo_url: p.photo_url })); else localStorage.removeItem(PKEY); } catch { /* private mode */ }
+  paintHeader();
+}
+function cached(): Shown | null { try { return signedIn() ? (JSON.parse(localStorage.getItem(PKEY) ?? '') as Shown) : null; } catch { return null; } }
+
+/** What the top-right account link shows: the rider's avatar when signed in with a profile, else the plain person icon. */
+export function headerIcon(): Element {
+  const c = cached();
+  return c ? avatarEl(c, 32) : icon('user', 22);
+}
+function paintHeader(): void {
+  document.querySelectorAll('.acctlink').forEach((a) => { clear(a as HTMLElement); a.appendChild(headerIcon()); });
+}
+/** At start-up: if signed in but nothing is remembered yet (new phone), fetch once and remember. */
+export async function syncHeaderAvatar(): Promise<void> {
+  const s = await token();
+  if (!s) { cacheProfile(null); return; }
+  try { cacheProfile(await loadProfile(s)); } catch { /* offline: keep what we have */ }
+}
 
 /** Coming back from Google: the session is in the page address and ?next=account is in the query. */
 export function captureAccountSession(): boolean {
@@ -72,16 +97,24 @@ export async function token(): Promise<Sess | null> {
 export async function signOut(): Promise<void> {
   const s = read();
   write(null);
+  cacheProfile(null);
   if (s) try { await fetch(`${BASE}/auth/v1/logout`, { method: 'POST', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}` } }); } catch { /* already signed out here */ }
 }
 
 const rest = (path: string, s: Sess, init: RequestInit = {}): Promise<Response> =>
   fetch(`${BASE}${path}`, { ...init, headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}`, 'Content-Type': 'application/json', ...(init.headers as Record<string, string> | undefined) } });
 
+/** Asks the server whether this signed-in account is the owner. The answer comes from the database, never from the app. */
+export async function isOwner(s: Sess): Promise<boolean> {
+  try { const r = await rest('/rest/v1/rpc/is_admin', s, { method: 'POST', body: '{}' }); return r.ok && (await r.json()) === true; } catch { return false; }
+}
+
 export async function loadProfile(s: Sess): Promise<Profile | null> {
   const r = await rest(`/rest/v1/profiles?user_id=eq.${s.uid}&select=user_id,username,avatar,photo_url`, s);
   if (!r.ok) throw new Error('load');
-  return ((await r.json()) as Profile[])[0] ?? null;
+  const p = ((await r.json()) as Profile[])[0] ?? null;
+  cacheProfile(p);
+  return p;
 }
 
 export const USERNAME = /^[A-Za-z0-9_.]{3,20}$/;
@@ -89,7 +122,7 @@ export const USERNAME = /^[A-Za-z0-9_.]{3,20}$/;
 /** Create or update. Returns 'taken' when someone else already has that username. */
 export async function saveProfile(s: Sess, username: string, avatar: string, photoUrl: string | null): Promise<'ok' | 'taken' | 'error'> {
   const r = await rest('/rest/v1/profiles?on_conflict=user_id', s, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: s.uid, username, avatar, photo_url: photoUrl }) });
-  if (r.ok) return 'ok';
+  if (r.ok) { cacheProfile({ avatar, photo_url: photoUrl }); return 'ok'; }
   const body = await r.text();
   return r.status === 409 || body.includes('23505') ? 'taken' : 'error';
 }
@@ -112,13 +145,14 @@ export async function uploadPhoto(s: Sess, blob: Blob): Promise<string | null> {
 export async function deleteProfile(s: Sess): Promise<boolean> {
   try { await fetch(`${BASE}/storage/v1/object/avatars/${s.uid}/avatar.jpg`, { method: 'DELETE', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}` } }); } catch { /* no photo */ }
   const r = await rest(`/rest/v1/profiles?user_id=eq.${s.uid}`, s, { method: 'DELETE' });
+  if (r.ok) cacheProfile(null);
   return r.ok;
 }
 
 export function avatarEl(p: Pick<Profile, 'avatar' | 'photo_url'> | null, size = 56): HTMLElement {
   const a = AVATARS.find((x) => x.id === p?.avatar) ?? AVATARS[0]!;
   if (p?.avatar === 'photo' && p.photo_url) return h('img', { class: 'avatar', src: p.photo_url, alt: '', width: String(size), height: String(size), style: `width:${size}px;height:${size}px` });
-  const el = h('span', { class: 'avatar', style: `width:${size}px;height:${size}px;background:${a.bg}` }, icon(a.id, Math.round(size * 0.5)));
+  const el = h('span', { class: 'avatar emoji', role: 'img', 'aria-label': a.label, style: `width:${size}px;height:${size}px;background:${a.bg};font-size:${Math.round(size * 0.55)}px` }, a.emoji);
   return el;
 }
 
@@ -149,7 +183,7 @@ export function renderAccount(): HTMLElement {
     const paint = (): void => {
       clear(preview); preview.appendChild(avatarEl({ avatar, photo_url: newPhoto ? URL.createObjectURL(newPhoto) : photoUrl }, 72));
       clear(picks);
-      for (const a of AVATARS) picks.appendChild(h('button', { type: 'button', class: `avbtn${avatar === a.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(avatar === a.id), 'aria-label': a.label, on: { click: () => { avatar = a.id; paint(); } } }, avatarEl({ avatar: a.id, photo_url: null }, 44)));
+      for (const a of AVATARS) picks.appendChild(h('button', { type: 'button', class: `avbtn${avatar === a.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(avatar === a.id), 'aria-label': a.label, on: { click: () => { avatar = a.id; paint(); } } }, avatarEl({ avatar: a.id, photo_url: null }, 38)));
     };
     const file = h('input', { type: 'file', accept: 'image/*', class: 'sr', 'aria-label': 'Choose a photo', on: { change: () => {
       const f = file.files?.[0]; if (!f) return;
@@ -170,6 +204,8 @@ export function renderAccount(): HTMLElement {
       else { justSaved = true; profileView(live, { user_id: live.uid, username: u, avatar: avatar === 'photo' && !photoUrl ? 'bus' : avatar, photo_url: photoUrl }); }
     })());
     paint();
+    const ownerCard = h('section', { class: 'card', hidden: true }, h('h3', null, 'Owner'), h('p', { class: 'hint' }, 'Rider answers and usage.'), h('a', { class: 'btn go', href: '#/admin' }, 'Open admin dashboard'));
+    void isOwner(s).then((yes) => { if (yes) ownerCard.hidden = false; });
     view(
       h('section', { class: 'card' },
         h('h2', null, existing ? 'Your profile' : 'Set up your profile'),
@@ -178,6 +214,7 @@ export function renderAccount(): HTMLElement {
         h('label', { class: 'btn ghost photo' }, 'Use my own photo', file),
         h('label', { class: 'fld' }, 'Username', name),
         msg, save),
+      ownerCard,
       h('section', { class: 'card' },
         h('button', { class: 'btn ghost', type: 'button', on: { click: () => void signOut().then(() => signedOutView()) } }, 'Sign out'),
         existing ? h('button', { class: 'btn ghost danger', type: 'button', on: { click: () => { if (confirm('Delete your username and photo? You can set up again any time.')) void token().then((t) => t && deleteProfile(t)).then(() => void load()); } } }, 'Delete my profile') : null));
