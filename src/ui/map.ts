@@ -2,13 +2,17 @@ import type { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Itinerary, LatLon, Timetable } from '../core/types.ts';
 import { SERVICES } from '../config.ts';
+import { isDaylight } from '../core/sun.ts';
+import { startEffects } from './map-effects.ts';
+import { fetchWeather, SKY_LABEL } from './weather.ts';
 
-/** Free vector tiles from OpenFreeMap (no key, usable in production). Attribution is shown on the map. */
-const STYLE_URL = SERVICES.mapStyle.url;
+/** Free vector tiles from OpenFreeMap (no key, usable in production). Attribution is shown on the map. Day and night use two styles of the same data. */
 export const AHMEDABAD: LatLon = { lat: 23.0225, lon: 72.5714 };
 
 export type MapView = {
   map: MLMap;
+  /** True when the night style is showing (after sunset, before sunrise). */
+  dark: boolean;
   destroy: () => void;
   showUser: (at: LatLon) => void;
   flyTo: (at: LatLon, zoom?: number) => void;
@@ -17,8 +21,9 @@ export type MapView = {
 const EMPTY = { type: 'FeatureCollection', features: [] } as const;
 
 /** Creates a map in `el`, or resolves null when it cannot (no WebGL, offline first load, library failed). */
-export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoom = 12, interactive = true): Promise<MapView | null> {
+export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoom = 12, interactive = true, effects = false): Promise<MapView | null> {
   try {
+    const dark = !isDaylight(Date.now(), center.lat, center.lon);
     const canvas = document.createElement('canvas');
     if (!(canvas.getContext('webgl2') || canvas.getContext('webgl'))) return null;
     const [ml] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')]);
@@ -31,7 +36,7 @@ export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoo
     ml.setWorkerUrl(new URL(workerUrl, location.href).href);
     const map = new ml.Map({
       container: el,
-      style: STYLE_URL,
+      style: dark ? SERVICES.mapStyleDark.url : SERVICES.mapStyle.url,
       center: [center.lon, center.lat],
       zoom,
       interactive,
@@ -48,12 +53,29 @@ export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoo
       requestAnimationFrame(() => map.resize());
       map.once('error', (e) => { if (!map.loaded()) { clearTimeout(t); reject(e.error ?? new Error('map error')); } });
     });
+    if (dark) brightenNight(map);
     map.addSource('user', { type: 'geojson', data: EMPTY as never });
     map.addLayer({ id: 'user-halo', type: 'circle', source: 'user', paint: { 'circle-radius': 16, 'circle-color': '#1a73e8', 'circle-opacity': 0.18 } });
     map.addLayer({ id: 'user-dot', type: 'circle', source: 'user', paint: { 'circle-radius': 6.5, 'circle-color': '#1a73e8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+    // When the sun rises or sets while the map is open, start the screen again so it picks the other style.
+    const themeTimer = setInterval(() => { if (!isDaylight(Date.now(), center.lat, center.lon) !== dark) window.dispatchEvent(new HashChangeEvent('hashchange')); }, 5 * 60 * 1000);
+    let stopFx: (() => void) | null = null;
+    let chip: HTMLElement | null = null;
+    let gone = false;
+    if (effects) {
+      void fetchWeather(center).then((w) => {
+        if (!w || gone || !el.isConnected) return;
+        stopFx = startEffects(el, w.sky, dark);
+        chip = document.createElement('div');
+        chip.className = 'wxchip';
+        chip.textContent = `${w.tempC}° ${SKY_LABEL[w.sky]}`;
+        (el.parentElement ?? el).appendChild(chip);
+      });
+    }
     return {
       map,
-      destroy: () => { try { map.remove(); } catch { /* already gone */ } },
+      dark,
+      destroy: () => { gone = true; clearInterval(themeTimer); stopFx?.(); chip?.remove(); try { map.remove(); } catch { /* already gone */ } },
       showUser: (at) => (map.getSource('user') as GeoJSONSource | undefined)?.setData({ type: 'Point', coordinates: [at.lon, at.lat] } as never),
       flyTo: (at, z = 15) => map.flyTo({ center: [at.lon, at.lat], zoom: z, essential: true }),
     };
@@ -74,14 +96,14 @@ export function addStops(view: MapView, tt: Timetable, onTap: (id: string) => vo
     id: 'stops', type: 'circle', source: 'stops', minzoom: 9,
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 13, 5.5, 16, 9],
-      'circle-color': ['case', ['==', ['get', 'hi'], 1], '#e8710a', '#0a7d55'],
-      'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
+      'circle-color': ['case', ['==', ['get', 'hi'], 1], '#e8710a', view.dark ? '#2bc98a' : '#0a7d55'],
+      'circle-stroke-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-width': 2,
     },
   });
   map.addLayer({
     id: 'stop-names', type: 'symbol', source: 'stops', minzoom: 13.5,
     layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': '#33443c', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+    paint: { 'text-color': view.dark ? '#d3e2da' : '#33443c', 'text-halo-color': view.dark ? '#0d1411' : '#fff', 'text-halo-width': 1.5 },
   });
   map.on('click', 'stops', (e) => {
     const id = e.features?.[0]?.properties?.id;
@@ -116,10 +138,10 @@ export function drawItinerary(view: MapView, tt: Timetable, it: Itinerary, color
   feats.push({ type: 'Feature', properties: { kind: 'start' }, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } });
   feats.push({ type: 'Feature', properties: { kind: 'end' }, geometry: { type: 'Point', coordinates: [b.lon, b.lat] } });
   map.addSource('trip', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } as never });
-  map.addLayer({ id: 'trip-casing', type: 'line', source: 'trip', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } });
+  map.addLayer({ id: 'trip-casing', type: 'line', source: 'trip', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#0d1411' : '#fff', 'line-width': 8 } });
   map.addLayer({ id: 'trip-walk', type: 'line', source: 'trip', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'walk'], 1]], paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-dasharray': [1, 1.6] } });
   map.addLayer({ id: 'trip-ride', type: 'line', source: 'trip', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'walk'], 0]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
-  map.addLayer({ id: 'trip-stops', type: 'circle', source: 'trip', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'trip-stops', type: 'circle', source: 'trip', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 5, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'trip-ends', type: 'circle', source: 'trip', filter: ['any', ['==', ['get', 'kind'], 'start'], ['==', ['get', 'kind'], 'end']], paint: { 'circle-radius': 8, 'circle-color': ['case', ['==', ['get', 'kind'], 'start'], '#2e9e5b', '#d93025'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   fit(view, pts, 36);
 }
@@ -129,4 +151,19 @@ export function fit(view: MapView, pts: LatLon[], padding = 40): void {
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const p of pts) { w = Math.min(w, p.lon); e = Math.max(e, p.lon); s = Math.min(s, p.lat); n = Math.max(n, p.lat); }
   view.map.fitBounds([[w, s], [e, n]], { padding, maxZoom: 16, duration: 0 });
+}
+
+/** The night style is very dark; lift roads and labels a little so they stay readable on a phone in sunlight or in a bus. */
+function brightenNight(map: MLMap): void {
+  const set = (id: string, prop: string, value: string): void => { try { if (map.getLayer(id)) map.setPaintProperty(id, prop as 'line-color', value); } catch { /* layer not in this version of the style */ } };
+  set('highway_minor', 'line-color', '#2c2f2e');
+  set('highway_path', 'line-color', '#4a4f4c');
+  set('highway_major_inner', 'line-color', '#3b3f3d');
+  set('highway_major_casing', 'line-color', 'rgba(110,115,112,0.8)');
+  set('highway_motorway_inner', 'line-color', '#4a4f4c');
+  set('building', 'fill-color', '#161716');
+  set('water', 'fill-color', '#16263a');
+  set('waterway', 'line-color', '#16263a');
+  for (const id of ['highway_name_other', 'highway_name_motorway']) set(id, 'text-color', '#9aa39e');
+  for (const id of ['place_other', 'place_suburb', 'place_village', 'place_town', 'place_city', 'place_city_large']) set(id, 'text-color', '#b6c0bb');
 }

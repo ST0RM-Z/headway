@@ -7,6 +7,7 @@ import { clear, h } from './ui/dom.ts';
 import { renderPlan, renderResults } from './ui/screens-plan.ts';
 import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
+import { flushOutbox } from './ui/feedback.ts';
 import { renderAbout } from './ui/screens-about.ts';
 import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
@@ -104,11 +105,11 @@ async function boot(): Promise<void> {
   }
   render();
   // Save the place list for offline search once the app is up and idle.
-  if (navigator.onLine) setTimeout(warmPlaces, 2500);
+  if (navigator.onLine) { setTimeout(warmPlaces, 2500); setTimeout(() => void flushOutbox(), 4000); }
 }
 
 const syncOnline = (): void => { document.documentElement.classList.toggle('is-offline', !navigator.onLine); };
-window.addEventListener('online', syncOnline);
+window.addEventListener('online', () => { syncOnline(); void flushOutbox(); });
 window.addEventListener('offline', syncOnline);
 syncOnline();
 window.addEventListener('hashchange', render);

@@ -5,3 +5,4 @@ export * from './search.ts';
 export * from './raptor.ts';
 export { decodeTimetable } from './wire.ts';
 export type { WireTimetable } from './wire.ts';
+export * from './sun.ts';
