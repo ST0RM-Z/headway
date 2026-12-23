@@ -215,3 +215,11 @@ test('live bus: share my ride sends only distance along the route, and the rider
   await page.getByRole('button', { name: 'Stop sharing my ride' }).click();
   await expect.poll(() => deleted).toBe(true);
 });
+
+test('account: when Google is not switched on, say so instead of showing an error page', async ({ page }) => {
+  await page.route('**/auth/v1/settings', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"external":{"google":false}}' }));
+  await page.goto('/#/account');
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await expect(page.getByText('Sign-in is not switched on yet')).toBeVisible();
+  expect(page.url()).toContain('/#/account');
+});
