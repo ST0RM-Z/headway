@@ -9,8 +9,9 @@ import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
 import { flushOutbox } from './ui/feedback.ts';
 import { track } from './ui/analytics.ts';
-import { captureAdminSession, renderAdmin } from './ui/admin.ts';
-import { captureAccountSession, headerIcon, renderAccount, signedIn, syncHeaderAvatar } from './ui/account.ts';
+import { renderAdmin } from './ui/admin.ts';
+import { headerIcon, renderAccount, signedIn, syncHeaderAvatar } from './ui/account.ts';
+import { captureAuthSession } from './ui/auth-callback.ts';
 import { renderAbout } from './ui/screens-about.ts';
 import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
@@ -98,7 +99,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 async function boot(): Promise<void> {
-  if (!captureAccountSession()) captureAdminSession(); // coming back from Google, or from the owner's sign-in email
+  await captureAuthSession(); // coming back from Google, or from the owner's sign-in email
   if (signedIn()) void syncHeaderAvatar();
   show(h('p', { class: 'boot' }, 'Loading schedule…'));
   try {

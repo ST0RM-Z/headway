@@ -21,15 +21,15 @@ export async function fetchBus(key: string): Promise<BusFix | null> {
   } catch { return null; }
 }
 
-async function send(key: string, progress: number): Promise<void> {
+export async function send(key: string, progress: number): Promise<void> {
   const s = await token();
   if (!s) return;
   try {
-    await fetch(`${BASE}/rest/v1/live_pings?on_conflict=user_id,trip_key`, { method: 'POST', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: s.uid, trip_key: key, progress: Math.round(progress) }) });
+    await fetch(`${BASE}/rest/v1/live_pings?on_conflict=user_id`, { method: 'POST', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: s.uid, trip_key: key, progress: Math.round(progress) }) });
   } catch { /* offline: the next fix tries again */ }
 }
 
-async function remove(key: string): Promise<void> {
+export async function remove(key: string): Promise<void> {
   const s = await token();
   if (!s) return;
   try { await fetch(`${BASE}/rest/v1/live_pings?user_id=eq.${s.uid}&trip_key=eq.${encodeURIComponent(key)}`, { method: 'DELETE', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}` }, keepalive: true }); } catch { /* the server purges old rows anyway */ }

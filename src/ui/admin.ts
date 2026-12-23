@@ -1,6 +1,7 @@
 import { REPORTS_KEY, SERVICES } from '../config.ts';
 import type { Timetable } from '../core/types.ts';
 import { signInWithGoogle, token as accountToken } from './account.ts';
+import { startFlow } from './pkce.ts';
 import { clear, h } from './dom.ts';
 
 /**
@@ -21,16 +22,19 @@ function emailOf(token: string): string {
   try { return String((JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { email?: string }).email ?? ''); } catch { return ''; }
 }
 
-/** The sign-in email sends the owner back with the session in the page address. Keep it for this tab only, and tidy the address. */
-export function captureAdminSession(): boolean {
-  const m = /[#&]access_token=([^&]+)/.exec(location.hash);
-  if (!m) return false;
-  const p = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
-  const token = p.get('access_token') ?? '';
-  const secs = Number(p.get('expires_in') ?? 3600);
-  if (token) try { sessionStorage.setItem(KEY, JSON.stringify({ token, email: emailOf(token), expires: Date.now() + secs * 1000 } satisfies Session)); } catch { /* private mode: sign in again next time */ }
-  history.replaceState(null, '', `${location.pathname}#/admin`);
-  return true;
+/** Keeps the owner's session for this tab only, after a successful code exchange (see auth-callback.ts). */
+export function storeAdminSession(token: string, expiresIn: number): void {
+  try { sessionStorage.setItem(KEY, JSON.stringify({ token, email: emailOf(token), expires: Date.now() + expiresIn * 1000 } satisfies Session)); } catch { /* private mode: sign in again next time */ }
+}
+
+/** Emails the owner a sign-in link. It never creates an account: only an existing user can sign in this way. */
+export async function sendOwnerLink(email: string): Promise<'sent' | 'failed' | 'offline'> {
+  try {
+    const challenge = await startFlow('admin');
+    const back = encodeURIComponent(`${location.origin}/?next=admin`);
+    const r = await fetch(`${SERVICES.reports.url}/auth/v1/otp?redirect_to=${back}`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim().toLowerCase(), create_user: false, code_challenge: challenge, code_challenge_method: 's256' }) });
+    return r.ok ? 'sent' : 'failed';
+  } catch { return 'offline'; }
 }
 
 const api = (path: string, token: string, body: unknown): Promise<Response> =>
@@ -81,10 +85,7 @@ export function renderAdmin(tt: Timetable): HTMLElement {
       const e = email.value.trim().toLowerCase();
       if (!e.includes('@')) { msg.textContent = 'Enter your email.'; return; }
       send.disabled = true; msg.textContent = 'Sending…';
-      const back = encodeURIComponent(`${location.origin}/`);
-      void fetch(`${SERVICES.reports.url}/auth/v1/otp?redirect_to=${back}`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: e, create_user: true }) })
-        .then((r) => { msg.textContent = r.ok ? 'Check your email and open the link on this phone.' : 'Could not send the link. Try again in a few minutes.'; send.disabled = false; })
-        .catch(() => { msg.textContent = 'You seem to be offline.'; send.disabled = false; });
+      void sendOwnerLink(e).then((res) => { msg.textContent = res === 'sent' ? 'Check your email and open the link on this phone.' : res === 'offline' ? 'You seem to be offline.' : 'Could not send the link. Try again in a few minutes.'; send.disabled = false; });
     } } }, 'Email me a sign-in link');
     root.append(h('section', { class: 'card' }, h('h2', null, 'Owner sign-in'), h('p', { class: 'hint' }, 'Only the owner can see rider answers and usage.'),
       h('button', { class: 'btn go', type: 'button', on: { click: () => signInWithGoogle() } }, 'Continue with Google'),

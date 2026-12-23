@@ -8,7 +8,16 @@ import { REPORTS_KEY, SERVICES } from '../config.ts';
 export type EventName = 'app_open' | 'search_empty' | 'trip_planned' | 'no_trip' | 'line_open' | 'ride_go';
 type Row = { session_id: string; name: EventName; q?: string; ok?: boolean };
 
-const session = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '00000000-0000-4000-8000-000000000000';
+/** A random v4 id. Older phones without randomUUID get one made from random bytes, never a shared fixed code. */
+export function newSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(b); else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6]! & 0x0f) | 0x40; b[8] = (b[8]! & 0x3f) | 0x80;
+  const x = Array.from(b, (n) => n.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+const session = newSessionId();
 const off = (): boolean => typeof navigator !== 'undefined' && (navigator.doNotTrack === '1' || (window as unknown as { doNotTrack?: string }).doNotTrack === '1');
 
 let queue: Row[] = [];

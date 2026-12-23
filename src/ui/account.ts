@@ -1,6 +1,8 @@
 import { REPORTS_KEY, SERVICES } from '../config.ts';
 import { clear, h } from './dom.ts';
 import { icon } from './icons.ts';
+import { onLeave } from './lifecycle.ts';
+import { startFlow } from './pkce.ts';
 
 /**
  * Rider accounts. Sign-in is Google only, handled by Supabase Auth (we never see a password).
@@ -53,17 +55,10 @@ export async function syncHeaderAvatar(): Promise<void> {
   try { cacheProfile(await loadProfile(s)); } catch { /* offline: keep what we have */ }
 }
 
-/** Coming back from Google: the session is in the page address and ?next=account is in the query. */
-export function captureAccountSession(): boolean {
-  if (!/[?&]next=account/.test(location.search) || !/[#&]access_token=/.test(location.hash)) return false;
-  const p = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
-  const access = p.get('access_token') ?? '', refresh = p.get('refresh_token') ?? '';
-  if (access) {
-    const c = claims(access);
-    write({ access, refresh, expires: Date.now() + Number(p.get('expires_in') ?? 3600) * 1000, uid: c.sub ?? '', email: c.email ?? '' });
-  }
-  history.replaceState(null, '', `${location.pathname}#/account`);
-  return true;
+/** Keeps the session the server handed back after a successful code exchange (see auth-callback.ts). */
+export function storeAccountSession(access: string, refresh: string, expiresIn: number): void {
+  const c = claims(access);
+  write({ access, refresh, expires: Date.now() + expiresIn * 1000, uid: c.sub ?? '', email: c.email ?? '' });
 }
 
 /** Is Google switched on for this project? Asked first, so a rider never lands on a raw error page. */
@@ -76,7 +71,10 @@ export async function googleEnabled(): Promise<boolean | null> {
 }
 
 export function signInWithGoogle(): void {
-  location.href = `${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(`${location.origin}/?next=account`)}`;
+  void startFlow('account').then((challenge) => {
+    const back = encodeURIComponent(`${location.origin}/?next=account`);
+    location.href = `${BASE}/auth/v1/authorize?provider=google&redirect_to=${back}&code_challenge=${challenge}&code_challenge_method=s256`;
+  });
 }
 
 /** A token that is good for at least a minute, refreshed when needed; null means sign in again. */
@@ -175,19 +173,23 @@ export function renderAccount(): HTMLElement {
 
   const profileView = (s: Sess, existing: Profile | null): void => {
     let avatar = existing?.avatar ?? 'bus', photoUrl = existing?.photo_url ?? null, newPhoto: Blob | null = null;
+    // One preview address per chosen photo, released when the photo is replaced, saved or the screen is left.
+    let previewUrl: string | null = null;
+    const setPreview = (b: Blob | null): void => { if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = b ? URL.createObjectURL(b) : null; };
+    onLeave(() => setPreview(null));
     const name = h('input', { type: 'text', value: existing?.username ?? '', maxLength: 20, autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Username', placeholder: 'username' });
     const msg = h('p', { class: justSaved ? 'hint' : 'error-text', role: 'alert' }, justSaved ? 'Saved.' : '');
     justSaved = false;
     const preview = h('div', { class: 'avpreview' });
     const picks = h('div', { class: 'avpicks', role: 'radiogroup', 'aria-label': 'Picture' });
     const paint = (): void => {
-      clear(preview); preview.appendChild(avatarEl({ avatar, photo_url: newPhoto ? URL.createObjectURL(newPhoto) : photoUrl }, 72));
+      clear(preview); preview.appendChild(avatarEl({ avatar, photo_url: previewUrl ?? photoUrl }, 72));
       clear(picks);
       for (const a of AVATARS) picks.appendChild(h('button', { type: 'button', class: `avbtn${avatar === a.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(avatar === a.id), 'aria-label': a.label, on: { click: () => { avatar = a.id; paint(); } } }, avatarEl({ avatar: a.id, photo_url: null }, 38)));
     };
     const file = h('input', { type: 'file', accept: 'image/*', class: 'sr', 'aria-label': 'Choose a photo', on: { change: () => {
       const f = file.files?.[0]; if (!f) return;
-      void shrinkPhoto(f).then((b) => { newPhoto = b; avatar = 'photo'; paint(); }).catch(() => { msg.textContent = 'Could not read that photo.'; });
+      void shrinkPhoto(f).then((b) => { newPhoto = b; setPreview(b); avatar = 'photo'; paint(); }).catch(() => { msg.textContent = 'Could not read that photo.'; });
     } } });
     const save = h('button', { class: 'btn go', type: 'button' }, 'Save');
     save.addEventListener('click', () => void (async () => {
@@ -196,7 +198,7 @@ export function renderAccount(): HTMLElement {
       msg.textContent = ''; save.disabled = true;
       const live = await token();
       if (!live) { signedOutView('Your sign-in expired. Please sign in again.'); return; }
-      if (newPhoto) { const url = await uploadPhoto(live, newPhoto); if (url) { photoUrl = url; newPhoto = null; } else { msg.textContent = 'Could not upload the photo. Try a smaller one.'; save.disabled = false; return; } }
+      if (newPhoto) { const url = await uploadPhoto(live, newPhoto); if (url) { photoUrl = url; newPhoto = null; setPreview(null); } else { msg.textContent = 'Could not upload the photo. Try a smaller one.'; save.disabled = false; return; } }
       const res = await saveProfile(live, u, avatar === 'photo' && !photoUrl ? 'bus' : avatar, photoUrl);
       save.disabled = false;
       if (res === 'taken') msg.textContent = 'That username is taken. Try another.';
