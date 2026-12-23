@@ -46,7 +46,7 @@ export type Timetable = {
 };
 
 /** `modes` limits which kinds of service may be used; omitted means all of them. */
-export type Query = { from: LatLon; to: LatLon; departAt: number; maxTransfers?: number; modes?: Mode[] };
+export type Query = { from: LatLon; to: LatLon; departAt: number; maxTransfers?: number; modes?: Mode[]; maxWalk?: number };
 
 export type Leg =
   | { kind: 'walk'; from: LatLon; to: LatLon; seconds: number; fromStop?: number; toStop?: number }

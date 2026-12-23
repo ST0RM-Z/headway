@@ -1,4 +1,4 @@
-import { NoNearbyStopsError, WALK_RADIUS_M, dayLabel, formatClock, formatDuration, isDayCovered, localParts, midnightEpoch, nowEpoch, parseClock, planTrip, dayNumToYmd, ymdToDayNum } from '../core/index.ts';
+import { NoNearbyStopsError, dayLabel, formatClock, formatDuration, isDayCovered, localParts, midnightEpoch, nowEpoch, parseClock, planTrip, dayNumToYmd, ymdToDayNum } from '../core/index.ts';
 import type { Itinerary, Leg, Timetable } from '../core/types.ts';
 import { h } from './dom.ts';
 import { badge, modeChips, modesIn, parseModes, routeColor, stopHref } from './format.ts';
@@ -8,6 +8,11 @@ import { decodePlace, encodePlace, placeLatLon, placePicker, type Place } from '
 import { routePreview } from './preview.ts';
 import { AHMEDABAD, createMap, drawItinerary } from './map.ts';
 import { onLeave } from './lifecycle.ts';
+
+const WALKS = [400, 800, 1500, 2000] as const;
+const DEFAULT_WALK = 800;
+const walkParam = (v: string | null): number => { const n = Number(v); return (WALKS as readonly number[]).includes(n) ? n : DEFAULT_WALK; };
+const walkLabel = (m: number): string => (m >= 1000 ? `${m / 1000} km` : `${m} m`);
 
 export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   const error = h('p', { class: 'error-text', role: 'alert' });
@@ -23,7 +28,7 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
     if (picked.size === 0) { error.textContent = 'Pick at least one kind of transport.'; return; }
     error.textContent = '';
     const m = picked.size === modesIn(tt).length ? '' : `&m=${[...picked].join(',')}`;
-    location.hash = `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${at}${m}`;
+    location.hash = `#/trip?f=${encodeURIComponent(encodePlace(from))}&t=${encodeURIComponent(encodePlace(to))}&at=${at}${m}&w=${walk.value}`;
   };
   const picked = new Set<Mode>(parseModes(tt, r.q.get('m')) ?? modesIn(tt));
   const chips = modeChips(tt, picked, () => { error.textContent = ''; });
@@ -31,6 +36,7 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   const to_ = placePicker(tt, 'To', decodePlace(tt, r.q.get('t')), () => { error.textContent = ''; });
 
   const today = dayNumToYmd(localParts(nowEpoch()).dayNum);
+  const walk = h('select', { 'aria-label': 'Longest walk to a stop' }, ...WALKS.map((w) => h('option', { value: String(w), selected: w === walkParam(r.q.get('w')) }, `Walk up to ${walkLabel(w)}`)));
   const mode = h('select', { 'aria-label': 'When', on: { change: () => { when.hidden = mode.value !== 'at'; } } },
     h('option', { value: 'now' }, 'Leave now'), h('option', { value: 'at' }, 'Leave at…'));
   const date = h('input', { type: 'date', value: today, 'aria-label': 'Date' });
@@ -44,10 +50,10 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
 
   return h('form', { class: 'card', on: { submit: (e) => { e.preventDefault(); go(); } } },
     from_.el, h('div', { class: 'row end' }, swap), to_.el,
-    h('div', { class: 'row' }, mode), when, chips,
+    h('div', { class: 'row' }, mode, walk), when, chips,
     error,
     h('button', { class: 'btn primary', type: 'submit' }, 'Find trips'),
-    h('p', { class: 'hint' }, `Bus times are from the published schedule. Walking is limited to about ${WALK_RADIUS_M} m to a stop.`),
+    h('p', { class: 'hint' }, 'Bus times are from the published schedule. Walking is a straight-line estimate.'),
   );
 }
 
@@ -60,7 +66,7 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
   const from = decodePlace(tt, r.q.get('f')), to = decodePlace(tt, r.q.get('t'));
   // "Change search" returns to the form with the same places and transport choices filled in.
   const keep = new URLSearchParams();
-  for (const k of ['f', 't', 'm']) { const v = r.q.get(k); if (v) keep.set(k, v); }
+  for (const k of ['f', 't', 'm', 'w']) { const v = r.q.get(k); if (v) keep.set(k, v); }
   const back = h('a', { class: 'btn', href: `#/go?${keep.toString()}` }, 'Change search');
   const atParam = r.q.get('at') ?? 'now';
   const departAt = atParam === 'now' ? nowEpoch() : Number(atParam);
@@ -69,7 +75,8 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
   }
   const a = placeLatLon(tt, from)!, b = placeLatLon(tt, to)!;
   const modes = parseModes(tt, r.q.get('m'));
-  const mParam = modes ? `&m=${modes.join(',')}` : '';
+  const walkM = walkParam(r.q.get('w'));
+  const mParam = `${modes ? `&m=${modes.join(',')}` : ''}&w=${walkM}`;
   const today = localParts(nowEpoch()).dayNum;
   const head = h('div', { class: 'card' },
     h('p', { class: 'route-line' }, h('strong', null, from.name), ' → ', h('strong', null, to.name)),
@@ -77,11 +84,16 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
 
   let list: Itinerary[];
   try {
-    list = planTrip(tt, { from: a, to: b, departAt, modes });
+    list = planTrip(tt, { from: a, to: b, departAt, modes, maxWalk: walkM });
   } catch (e) {
     if (e instanceof NoNearbyStopsError) {
       const side = e.side === 'from' ? 'your start' : 'your destination';
-      return h('div', null, head, h('section', { class: 'card error', role: 'alert' }, h('p', null, `No bus stops within ${WALK_RADIUS_M} m of ${side}.`), h('p', { class: 'hint' }, 'Try a stop name instead, or somewhere nearer a main road.'), back));
+      const bigger = WALKS.filter((w) => w > walkM);
+      const widen = bigger.map((w) => {
+        const q = new URLSearchParams(r.q); q.set('w', String(w));
+        return h('a', { class: 'btn', href: `#/trip?${q.toString()}` }, `Walk up to ${walkLabel(w)}`);
+      });
+      return h('div', null, head, h('section', { class: 'card error', role: 'alert' }, h('p', null, `No bus stops within ${walkLabel(walkM)} of ${side}.`), h('p', { class: 'hint' }, bigger.length ? 'Allow a longer walk, or try a stop name.' : 'Try a stop name, or somewhere nearer a main road.'), h('div', { class: 'row' }, widen), back));
     }
     console.error(e);
     return h('div', null, head, h('section', { class: 'card error', role: 'alert' }, h('p', null, 'Could not plan this trip.'), back));

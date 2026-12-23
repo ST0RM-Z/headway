@@ -68,8 +68,9 @@ function stopsNear(tt: Timetable, prep: Prepared, at: LatLon, radius: number, li
   const ci = Math.floor(at.lat / CELL_DEG);
   const cj = Math.floor(at.lon / CELL_DEG);
   const out: Near[] = [];
-  for (let di = -1; di <= 1; di++) {
-    for (let dj = -1; dj <= 1; dj++) {
+  const ring = Math.max(1, Math.ceil(radius / 500)); // a cell is ~510 m wide, so wider radii scan more cells
+  for (let di = -ring; di <= ring; di++) {
+    for (let dj = -ring; dj <= ring; dj++) {
       const l = prep.grid.get((ci + di) * 100000 + (cj + dj));
       if (!l) continue;
       for (const si of l) {
@@ -197,9 +198,10 @@ export function planTrip(tt: Timetable, q: Query): Itinerary[] {
     if (tt.routes.some((r) => !on.has(r.mode))) blocked = Uint8Array.from(tt.routes, (r) => (on.has(r.mode) ? 0 : 1));
   }
 
-  const access = stopsNear(tt, prep, q.from, WALK_RADIUS_M, MAX_NEAR_STOPS);
+  const reach = Number.isFinite(q.maxWalk) ? Math.min(3000, Math.max(100, q.maxWalk as number)) : WALK_RADIUS_M;
+  const access = stopsNear(tt, prep, q.from, reach, MAX_NEAR_STOPS);
   if (!access.length) throw new NoNearbyStopsError('from');
-  const egress = stopsNear(tt, prep, q.to, WALK_RADIUS_M, MAX_NEAR_STOPS);
+  const egress = stopsNear(tt, prep, q.to, reach, MAX_NEAR_STOPS);
   if (!egress.length) throw new NoNearbyStopsError('to');
 
   const { dayNum, sec: t0 } = localParts(q.departAt);

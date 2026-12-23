@@ -16,3 +16,20 @@ describe('places', () => {
     expect(decodePlace(tt, 'g:123,72')).toBeNull();
   });
 });
+
+import { NoNearbyStopsError, planTrip } from '../src/core/index.ts';
+import { readFileSync } from 'node:fs';
+import { decodeTimetable } from '../src/core/wire.ts';
+
+describe('walk distance', () => {
+  const raw = JSON.parse(readFileSync('public/demo/timetable.json', 'utf8'));
+  const real = decodeTimetable(raw);
+  const s = real.stops[0]!;
+  const far = { lat: s.lat + 0.0072, lon: s.lon }; // ~800 m north of a stop
+  const t = { from: far, to: { lat: s.lat, lon: s.lon }, departAt: 1_800_000_000 };
+  it('refuses a start 800 m from any stop at the default radius, accepts it with a longer walk', () => {
+    const near = real.stops.some((x) => Math.hypot((x.lat - far.lat) * 111000, (x.lon - far.lon) * 102000) <= 400);
+    if (!near) expect(() => planTrip(real, t)).toThrow(NoNearbyStopsError);
+    expect(() => planTrip(real, { ...t, maxWalk: 1500 })).not.toThrow();
+  });
+});
