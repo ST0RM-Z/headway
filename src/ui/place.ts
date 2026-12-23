@@ -65,7 +65,10 @@ export function lastKnownFix(): LatLon | null {
 
 export type Picker = { el: HTMLElement; get: () => Place | null; set: (p: Place | null) => void };
 
-export function placePicker(tt: Timetable, label: string, initial: Place | null, onChange: () => void): Picker {
+/** A one-tap choice shown above the box, such as a rider's saved Home. Loaded after the picker is on screen. */
+export type Shortcut = { label: string; place: Place };
+
+export function placePicker(tt: Timetable, label: string, initial: Place | null, onChange: () => void, shortcuts?: () => Promise<Shortcut[]>): Picker {
   let value = initial;
   const input = h('input', { type: 'search', placeholder: `${label}: place, address or stop`, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': label, enterKeyHint: 'search' });
   const list = h('ul', { class: 'suggest', role: 'listbox', hidden: true });
@@ -159,7 +162,13 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
   input.addEventListener('input', refresh);
   if (value) input.value = value.name;
 
-  const el = h('div', { class: 'picker' }, input, list, h('div', { class: 'row' }, gps, pin), note);
+  const quick = h('div', { class: 'row quick', hidden: true });
+  if (shortcuts) void shortcuts().then((rows) => {
+    if (rows.length === 0) return;
+    for (const r of rows) quick.appendChild(h('button', { type: 'button', class: 'chip', on: { click: () => choose(r.place) } }, r.label));
+    quick.hidden = false;
+  }).catch(() => undefined);
+  const el = h('div', { class: 'picker' }, quick, input, list, h('div', { class: 'row' }, gps, pin), note);
   // Typed text with no tapped suggestion counts as the best match, so Enter never dead-ends.
   const get = (): Place | null => {
     if (value) return value;

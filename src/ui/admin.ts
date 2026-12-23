@@ -1,6 +1,7 @@
 import { REPORTS_KEY, SERVICES } from '../config.ts';
 import type { Timetable } from '../core/types.ts';
 import { signInWithGoogle, token as accountToken } from './account.ts';
+import { startFlow } from './pkce.ts';
 import { clear, h } from './dom.ts';
 
 /**
@@ -21,16 +22,19 @@ function emailOf(token: string): string {
   try { return String((JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { email?: string }).email ?? ''); } catch { return ''; }
 }
 
-/** The sign-in email sends the owner back with the session in the page address. Keep it for this tab only, and tidy the address. */
-export function captureAdminSession(): boolean {
-  const m = /[#&]access_token=([^&]+)/.exec(location.hash);
-  if (!m) return false;
-  const p = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
-  const token = p.get('access_token') ?? '';
-  const secs = Number(p.get('expires_in') ?? 3600);
-  if (token) try { sessionStorage.setItem(KEY, JSON.stringify({ token, email: emailOf(token), expires: Date.now() + secs * 1000 } satisfies Session)); } catch { /* private mode: sign in again next time */ }
-  history.replaceState(null, '', `${location.pathname}#/admin`);
-  return true;
+/** Keeps the owner's session for this tab only, after a successful code exchange (see auth-callback.ts). */
+export function storeAdminSession(token: string, expiresIn: number): void {
+  try { sessionStorage.setItem(KEY, JSON.stringify({ token, email: emailOf(token), expires: Date.now() + expiresIn * 1000 } satisfies Session)); } catch { /* private mode: sign in again next time */ }
+}
+
+/** Emails the owner a sign-in link. It never creates an account: only an existing user can sign in this way. */
+export async function sendOwnerLink(email: string): Promise<'sent' | 'failed' | 'offline'> {
+  try {
+    const challenge = await startFlow('admin');
+    const back = encodeURIComponent(`${location.origin}/?next=admin`);
+    const r = await fetch(`${SERVICES.reports.url}/auth/v1/otp?redirect_to=${back}`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim().toLowerCase(), create_user: false, code_challenge: challenge, code_challenge_method: 's256' }) });
+    return r.ok ? 'sent' : 'failed';
+  } catch { return 'offline'; }
 }
 
 const api = (path: string, token: string, body: unknown): Promise<Response> =>
@@ -50,6 +54,11 @@ type Overview = {
   by_day: { day: string; reports: number }[];
   recent: { created_at: string; route_id: string; stop_id: string | null; crowding: number | null; ride: number | null; timing: number | null; cleanliness: number | null }[];
 };
+type BusDay = {
+  day: string; stop: string | null;
+  by_line: { route_id: string; reports: number; phones: number; crowding: number | null; ride: number | null; timing: number | null; cleanliness: number | null; crowded_share: number | null; opens: number | null; rides: number | null }[];
+  by_hour: { hour: number; reports: number }[];
+};
 type Analytics = {
   visits: number; by_day: { day: string; visits: number }[]; counts: Record<string, number>;
   trips: { found: number; none: number }; empty_searches: { q: string; n: number; visits: number }[];
@@ -66,11 +75,17 @@ function table(head: string[], rows: string[][]): HTMLElement {
 }
 const stat = (n: string | number, label: string): HTMLElement => h('div', { class: 'stat' }, h('strong', null, String(n)), h('span', null, label));
 const shortDay = (d: string): string => d.slice(5).replace('-', '/');
+/** Today's date in India, as the database counts days. */
+const todayIst = (): string => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dash = (n: number | null | undefined): string => (n == null ? '·' : String(n));
 
 export function renderAdmin(tt: Timetable): HTMLElement {
   const root = h('div', { class: 'admin' });
-  let tab: 'riders' | 'usage' = 'riders';
+  let tab: 'riders' | 'usage' | 'buses' = 'riders';
   let days = 30;
+  let day = todayIst();
+  let stop: string | null = null;
   const lineName = (id: string): string => { const r = tt.routes.find((x) => x.id === id); return r ? r.short || r.long || id : id; };
 
   const signIn = (note?: string): void => {
@@ -81,10 +96,7 @@ export function renderAdmin(tt: Timetable): HTMLElement {
       const e = email.value.trim().toLowerCase();
       if (!e.includes('@')) { msg.textContent = 'Enter your email.'; return; }
       send.disabled = true; msg.textContent = 'Sending…';
-      const back = encodeURIComponent(`${location.origin}/`);
-      void fetch(`${SERVICES.reports.url}/auth/v1/otp?redirect_to=${back}`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: e, create_user: true }) })
-        .then((r) => { msg.textContent = r.ok ? 'Check your email and open the link on this phone.' : 'Could not send the link. Try again in a few minutes.'; send.disabled = false; })
-        .catch(() => { msg.textContent = 'You seem to be offline.'; send.disabled = false; });
+      void sendOwnerLink(e).then((res) => { msg.textContent = res === 'sent' ? 'Check your email and open the link on this phone.' : res === 'offline' ? 'You seem to be offline.' : 'Could not send the link. Try again in a few minutes.'; send.disabled = false; });
     } } }, 'Email me a sign-in link');
     root.append(h('section', { class: 'card' }, h('h2', null, 'Owner sign-in'), h('p', { class: 'hint' }, 'Only the owner can see rider answers and usage.'),
       h('button', { class: 'btn go', type: 'button', on: { click: () => signInWithGoogle() } }, 'Continue with Google'),
@@ -111,6 +123,18 @@ export function renderAdmin(tt: Timetable): HTMLElement {
               h('p', { class: 'hint' }, 'Answers (phones). "Stand" is the share of answers saying standing only or packed. Averages are rounded to the nearest answer.')) : null,
             o.by_day.length ? h('section', { class: 'card' }, h('h3', null, 'Answers per day'), bars(o.by_day.map((d) => ({ label: shortDay(d.day), value: d.reports })))) : null,
             o.recent.length ? h('section', { class: 'card' }, h('h3', null, 'Latest answers'), h('ul', { class: 'plain' }, o.recent.map((x) => h('li', null, h('strong', null, lineName(x.route_id)), ` · ${new Date(x.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · ${[x.crowding == null ? '' : word('crowding', x.crowding), x.ride == null ? '' : word('ride', x.ride), x.timing == null ? '' : word('timing', x.timing), x.cleanliness == null ? '' : word('cleanliness', x.cleanliness)].filter(Boolean).join(' / ')}`)))) : null);
+        } else if (tab === 'buses') {
+          const r = await api('/rest/v1/rpc/admin_bus_day', s.token, { p_day: day, p_stop: stop });
+          if (r.status === 401 || r.status === 403) throw new Error('auth');
+          if (!r.ok) throw new Error(r.status === 404 ? 'missing' : 'denied');
+          const b = (await r.json()) as BusDay;
+          const total = b.by_line.reduce((n, l) => n + l.reports, 0);
+          fill(
+            h('div', { class: 'stats' }, stat(total, 'answers'), stat(b.by_line.length, 'lines')),
+            b.by_line.length === 0 ? h('section', { class: 'card' }, h('p', null, stop ? 'No rider answers at this stop on this day.' : 'No activity on this day.')) : h('section', { class: 'card' }, h('h3', null, stop ? 'Lines at this stop' : 'By line'),
+              table(['Line', 'Answers', 'Opened', 'Rides', 'Space', 'On time', 'Stand'], b.by_line.map((l) => [lineName(l.route_id), `${l.reports} (${l.phones})`, dash(l.opens), dash(l.rides), word('crowding', l.crowding), word('timing', l.timing), l.crowded_share == null ? '·' : `${Math.round(l.crowded_share * 100)}%`])),
+              h('p', { class: 'hint' }, stop ? 'Lines opened and journeys started are not recorded per stop, so they show only for the whole day.' : 'Answers (phones). Opened is how many times the line screen was opened; Rides is how many journeys were started.')),
+            b.by_hour.length ? h('section', { class: 'card' }, h('h3', null, 'Answers by hour'), bars(b.by_hour.map((x) => ({ label: `${String(x.hour).padStart(2, '0')}:00`, value: x.reports })))) : null);
         } else {
           const r = await api('/rest/v1/rpc/admin_analytics', s.token, { p_days: days });
           if (r.status === 401 || r.status === 403) throw new Error('auth');
@@ -132,11 +156,21 @@ export function renderAdmin(tt: Timetable): HTMLElement {
         body.replaceChildren(h('section', { class: 'card error' }, h('p', null, why === 'denied' ? `${s.email || 'This account'} is not allowed to see this.` : 'Could not load. Check your connection.'), h('button', { class: 'btn', type: 'button', on: { click: () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } if (viaAccount) location.hash = '#/account'; else signIn(); } } }, viaAccount ? 'Back to account' : 'Sign out')));
       }
     };
+    // Date and stop live in the header, so typing in them never rebuilds the page. Only the results below change.
+    const dayBox = h('input', { type: 'date', value: day, max: todayIst(), 'aria-label': 'Day', on: { change: () => { if (DAY.test(dayBox.value)) { day = dayBox.value; void draw(); } } } });
+    const stopBox = h('input', { type: 'text', placeholder: 'All stops', autocomplete: 'off', 'aria-label': 'Stop', list: 'admin-stops', on: { input: () => {
+      const text = stopBox.value.trim().toLowerCase();
+      if (!text) { stop = null; void draw(); return; }
+      const hit = tt.stops.find((x) => x.name.toLowerCase() === text);
+      if (hit) { stop = hit.id; void draw(); }
+    } } });
+    stopBox.value = stop ? (tt.stops.find((x) => x.id === stop)?.name ?? '') : '';
+    const busControls = h('div', { class: 'row' }, dayBox, stopBox, h('datalist', { id: 'admin-stops' }, tt.stops.map((x) => h('option', { value: x.name }))));
     const seg = (label: string, on: () => boolean, set: () => void): HTMLElement => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on()), on: { click: () => { set(); dashboard(s, viaAccount); } } }, label);
     root.append(
       h('section', { class: 'card' }, h('div', { class: 'row' }, h('h2', null, 'Dashboard'), h('button', { class: 'btn ghost', type: 'button', on: { click: () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } if (viaAccount) location.hash = '#/account'; else signIn(); } } }, viaAccount ? 'Account' : 'Sign out')),
-        h('div', { class: 'chips' }, seg('Rider answers', () => tab === 'riders', () => { tab = 'riders'; }), seg('Usage', () => tab === 'usage', () => { tab = 'usage'; })),
-        h('div', { class: 'chips' }, [7, 30, 90].map((d) => seg(`${d} days`, () => days === d, () => { days = d; })))),
+        h('div', { class: 'chips' }, seg('Rider answers', () => tab === 'riders', () => { tab = 'riders'; }), seg('Usage', () => tab === 'usage', () => { tab = 'usage'; }), seg('Buses by day', () => tab === 'buses', () => { tab = 'buses'; })),
+        tab === 'buses' ? busControls : h('div', { class: 'chips' }, [7, 30, 90].map((d) => seg(`${d} days`, () => days === d, () => { days = d; })))),
       body);
     void draw();
   };

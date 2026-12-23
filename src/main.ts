@@ -1,6 +1,7 @@
 import { icon, type IconName } from './ui/icons.ts';
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
+import { askLocationOnce } from './ui/location-ask.ts';
 import { loadTimetable, DataMissingError } from './data.ts';
 import type { Timetable } from './core/types.ts';
 import { clear, h } from './ui/dom.ts';
@@ -9,8 +10,9 @@ import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
 import { flushOutbox } from './ui/feedback.ts';
 import { track } from './ui/analytics.ts';
-import { captureAdminSession, renderAdmin } from './ui/admin.ts';
-import { captureAccountSession, headerIcon, renderAccount, signedIn, syncHeaderAvatar } from './ui/account.ts';
+import { renderAdmin } from './ui/admin.ts';
+import { headerIcon, renderAccount, signedIn, syncHeaderAvatar } from './ui/account.ts';
+import { captureAuthSession } from './ui/auth-callback.ts';
 import { renderAbout } from './ui/screens-about.ts';
 import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
@@ -60,7 +62,7 @@ function render(): void {
     else if (a === 'go') show(shell('plan', renderPlan(tt, r)));
     else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
     else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
-    else if (a === 'account') show(shell('', renderAccount()));
+    else if (a === 'account') show(shell('', renderAccount(tt)));
     else if (a === 'admin') show(shell('', renderAdmin(tt)));
     else if (a === 'about') show(shell('', renderAbout()));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
@@ -98,7 +100,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 async function boot(): Promise<void> {
-  if (!captureAccountSession()) captureAdminSession(); // coming back from Google, or from the owner's sign-in email
+  await captureAuthSession(); // coming back from Google, or from the owner's sign-in email
   if (signedIn()) void syncHeaderAvatar();
   show(h('p', { class: 'boot' }, 'Loading schedule…'));
   try {
@@ -112,6 +114,7 @@ async function boot(): Promise<void> {
   }
   render();
   track('app_open');
+  void askLocationOnce();
   // Save the place list for offline search once the app is up and idle.
   if (navigator.onLine) { setTimeout(warmPlaces, 2500); setTimeout(() => void flushOutbox(), 4000); }
 }

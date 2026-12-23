@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 const { PNG } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle') as { PNG: { sync: { read: (b: Buffer) => { width: number; height: number; data: Buffer } } } };
 /** A map style with no tiles, so the map draws offline and only our own line and dots show. */
@@ -15,7 +17,11 @@ const countColour = (png: { width: number; height: number; data: Buffer }, rgb: 
 // Tests must never write to the real database. Every test starts with the backend answering "ok, nothing";
 // a test that cares about a call registers its own, more specific, route afterwards (the last one registered wins).
 const fakeBackend = (route: Route): Promise<void> => route.fulfill(route.request().url().includes('/rpc/') ? { status: 200, contentType: 'application/json', body: '[]' } : { status: 201, body: '' });
-test.beforeEach(async ({ page }) => { await page.route('**/*.supabase.co/**', fakeBackend); });
+test.beforeEach(async ({ page }) => {
+  await page.route('**/*.supabase.co/**', fakeBackend);
+  // Most tests are not about the one-time location question; the tests of that question use their own context.
+  await page.addInitScript(() => { try { localStorage.setItem('headway.locask', '1'); } catch { /* private mode */ } });
+});
 
 test('home loads with the brand and the three tabs', async ({ page }) => {
   await page.goto('/');
@@ -88,6 +94,16 @@ test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
 
 const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 const fakeToken = `${b64({ alg: 'HS256' })}.${b64({ email: 'owner@example.com' })}.sig`;
+const sessionReply = (route: Route): Promise<void> => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: fakeToken, refresh_token: 'r', expires_in: 3600 }) });
+
+/** Comes back from sign-in the way the real flow does: this phone started it (secret stored), the server hands back ?code=. */
+async function comeBackWithCode(page: Page, next: 'account' | 'admin'): Promise<void> {
+  await page.route('**/auth/v1/token**', sessionReply);
+  await page.goto('/#/go');
+  await page.evaluate((n) => localStorage.setItem('headway.pkce', JSON.stringify({ v: 'x'.repeat(43), next: n, t: Date.now() })), next);
+  await page.goto('about:blank');
+  await page.goto(`/?next=${next}&code=abc`);
+}
 
 test('owner dashboard: sign-in screen, then rider answers and usage', async ({ page }) => {
   await page.route('**/rest/v1/rpc/admin_overview', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -102,13 +118,12 @@ test('owner dashboard: sign-in screen, then rider answers and usage', async ({ p
   }) }));
   await page.goto('/#/admin');
   await expect(page.getByText('Owner sign-in')).toBeVisible();
-  // Coming back from the sign-in email: a fresh page load with the session in the address.
-  await page.goto('about:blank');
-  await page.goto(`/#access_token=${fakeToken}&expires_in=3600&refresh_token=x&token_type=bearer&type=magiclink`);
+  // Coming back from the sign-in email: a fresh page load with a code, matching the secret this phone made.
+  await comeBackWithCode(page, 'admin');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByText('By line')).toBeVisible();
   await expect(page.locator('.stat').first()).toContainText('12');
-  expect(page.url()).not.toContain('access_token');
+  expect(page.url()).not.toContain('code=');
   await page.getByRole('button', { name: 'Usage' }).click();
   await expect(page.getByText('Searches that found nothing').first()).toBeVisible();
   await expect(page.getByText('south bopal')).toBeVisible();
@@ -116,8 +131,28 @@ test('owner dashboard: sign-in screen, then rider answers and usage', async ({ p
 
 test('owner dashboard refuses someone who is not the owner', async ({ page }) => {
   await page.route('**/rest/v1/rpc/admin_overview', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"code":"42501","message":"not allowed"}' }));
-  await page.goto(`/#access_token=${fakeToken}&expires_in=3600&token_type=bearer`);
+  await comeBackWithCode(page, 'admin');
   await expect(page.getByText('is not allowed to see this')).toBeVisible();
+});
+
+test('a crafted link with a session in the address does not sign anyone in', async ({ page }) => {
+  await page.goto('about:blank');
+  await page.goto(`/?next=account#access_token=${fakeToken}&refresh_token=r&expires_in=3600&token_type=bearer`);
+  await expect(page.getByRole('heading', { name: 'headway' })).toBeVisible();
+  expect(page.url()).not.toContain('access_token');
+  expect(await page.evaluate(() => localStorage.getItem('headway.acct'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('headway.admin'))).toBeNull();
+});
+
+test('a crafted ?code= on a phone that never started sign-in is ignored', async ({ page }) => {
+  let exchanged = false;
+  await page.route('**/auth/v1/token**', (route) => { exchanged = true; return sessionReply(route); });
+  await page.goto('about:blank');
+  await page.goto('/?next=account&code=attacker');
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  expect(exchanged).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('headway.acct'))).toBeNull();
+  expect(page.url()).not.toContain('code=');
 });
 
 test('usage events are sent anonymously and never include a stop search that found something', async ({ page }) => {
@@ -157,13 +192,24 @@ test('account: sign in with Google, then pick a username and icon', async ({ pag
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
+  await page.route('**/auth/v1/settings', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"external":{"google":true}}' }));
+  let exchange = '';
+  await page.route('**/auth/v1/token**', (route) => { exchange = route.request().postData() ?? ''; return sessionReply(route); });
+  let challenge = '';
+  // The real button: it sends Google only a challenge; "Google" then sends the browser back with ?code=.
+  await page.route('**/auth/v1/authorize**', (route) => {
+    const u = new URL(route.request().url());
+    challenge = u.searchParams.get('code_challenge') ?? '';
+    expect(u.searchParams.get('code_challenge_method')).toBe('s256');
+    return route.fulfill({ status: 302, headers: { location: `${u.searchParams.get('redirect_to')}&code=abc` } });
+  });
   await page.goto('/#/account');
-  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
-  // Back from Google: the session comes in the address, with ?next=account.
-  await page.goto('about:blank');
-  await page.goto(`/?next=account#access_token=${fakeToken.replace('owner@example.com', 'owner@example.com')}&refresh_token=r&expires_in=3600&token_type=bearer`);
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
   await expect(page.getByText('Set up your profile')).toBeVisible();
-  expect(page.url()).not.toContain('access_token');
+  expect(page.url()).not.toContain('code=');
+  const verifier = (JSON.parse(exchange) as { code_verifier: string }).code_verifier;
+  expect(createHash('sha256').update(verifier).digest('base64url')).toBe(challenge);
+  expect(await page.evaluate(() => localStorage.getItem('headway.pkce'))).toBeNull();
   await page.getByLabel('Username').fill('a');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Use 3 to 20 letters')).toBeVisible();
@@ -181,7 +227,7 @@ test('account: sign in with Google, then pick a username and icon', async ({ pag
 
 test('account: the top-right icon shows my avatar and goes back to the plain icon after sign-out', async ({ page }) => {
   await page.route('**/rest/v1/profiles**', (route) => route.fulfill(route.request().method() === 'POST' ? { status: 201, body: '' } : { status: 200, contentType: 'application/json', body: '[]' }));
-  await page.addInitScript((tok) => { if (!localStorage.getItem('headway.acct') && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'me@example.com' })); } }, fakeToken);
+  await page.addInitScript((tok) => { if (!localStorage.getItem('headway.acct') && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'me@example.com' })); } }, fakeToken);
   await page.goto('/#/account');
   await expect(page.locator('.acctlink .avatar')).toHaveCount(0);
   await page.getByLabel('Username').fill('Walker_One');
@@ -197,21 +243,270 @@ test('account: the top-right icon shows my avatar and goes back to the plain ico
   await expect(page.locator('.acctlink .avatar')).toHaveCount(0);
 });
 
+test('account: a chosen photo makes one preview and releases it when replaced or saved', async ({ page }) => {
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill(route.request().method() === 'POST' ? { status: 201, body: '' } : { status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/storage/v1/object/avatars/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.addInitScript((tok) => {
+    localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'me@example.com' }));
+    const w = window as unknown as { __blobs: { made: number; revoked: number } };
+    w.__blobs = { made: 0, revoked: 0 };
+    const make = URL.createObjectURL.bind(URL), drop = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (o: Blob | MediaSource): string => { w.__blobs.made++; return make(o); };
+    URL.revokeObjectURL = (u: string): void => { w.__blobs.revoked++; drop(u); };
+  }, fakeToken);
+  const counts = (): Promise<{ made: number; revoked: number }> => page.evaluate(() => (window as unknown as { __blobs: { made: number; revoked: number } }).__blobs);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.goto('/#/account');
+  await expect(page.getByText('Set up your profile')).toBeVisible();
+  await page.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await expect.poll(async () => (await counts()).made).toBe(1);
+  await page.getByRole('radio', { name: 'Metro' }).click();
+  await page.getByRole('radio', { name: 'Pin' }).click();
+  expect((await counts()).made).toBe(1); // repainting with the same photo does not make more previews
+  await page.locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png });
+  await expect.poll(async () => (await counts()).made).toBe(2);
+  expect((await counts()).revoked).toBe(1); // the first preview was released
+  await page.getByLabel('Username').fill('Photo_Rider');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect((await counts()).revoked).toBeGreaterThanOrEqual(2); // and the last one when saved
+});
+
+test('the content security policy in vercel.json blocks nothing the app needs', async ({ page }) => {
+  const rules = (JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as { headers: { source: string; headers: { key: string; value: string }[] }[] }).headers;
+  const csp = rules.find((r) => r.source === '/(.*)')!.headers.find((h) => h.key === 'Content-Security-Policy-Report-Only')!.value;
+  // Serve every page, script and worker from the app with the policy attached, as Vercel will.
+  await page.route(/localhost:4173/, async (route) => { const r = await route.fetch(); await route.fulfill({ response: r, headers: { ...r.headers(), 'content-security-policy': csp } }); });
+  await page.route('**/tiles.openfreemap.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: BLANK_STYLE }));
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.addInitScript((tok) => {
+    localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'me@example.com' }));
+    const w = window as unknown as { __csp: string[] };
+    w.__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) => w.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+  }, fakeToken);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.goto('/');
+  await expect(page.locator('.mapwrap canvas, .map canvas').first()).toBeVisible();
+  await page.goto('/#/account');
+  await expect(page.getByText('Set up your profile')).toBeVisible();
+  await page.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('.avpreview img')).toBeVisible(); // the photo preview is a blob: image
+  await page.goto('/#/go');
+  await page.getByPlaceholder('From: place, address or stop').fill('Navrangpura');
+  await expect(page.locator('.picker li[role=option]').first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
+});
+
 test('owner: signing in with Google as the owner opens the dashboard from the account page', async ({ page }) => {
   await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[{"user_id":"u1","username":"owner","avatar":"bus","photo_url":null}]' }));
   await page.route('**/rest/v1/rpc/is_admin', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }));
   await page.route('**/rest/v1/rpc/admin_overview', (route) => { expect(route.request().headers()['authorization']).toBe(`Bearer ${fakeToken}`); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total: 4, phones: 3, by_line: [], by_day: [], recent: [] }) }); });
-  await page.addInitScript((tok) => { localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'owner@example.com' })); }, fakeToken);
+  await page.addInitScript((tok) => { localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'owner@example.com' })); }, fakeToken);
   await page.goto('/#/account');
   await page.getByRole('link', { name: 'Open admin dashboard' }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.locator('.stat').first()).toContainText('4');
 });
 
+test('usage events name the line that was opened or started, and nothing else about the rider', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  const sent: string[] = [];
+  await page.route('**/rest/v1/events', (route) => { sent.push(route.request().postData() ?? ''); return route.fulfill({ status: 201, body: '' }); });
+  await page.route('**/api.open-meteo.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(process.env.E2E_NOW ?? `${today}T10:00:00+05:30`) });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await expect(page.getByText('You board here')).toBeVisible();
+  await page.locator('.stoprow:not(.here) a').last().click();
+  await page.locator('a.btn.go').click();
+  await expect(page.getByText('Get off at')).toBeVisible();
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => sent.join('')).toMatch(/"name":"ride_go","q":"[A-Za-z0-9_-]+"/);
+  const all = sent.join('');
+  expect(all).toMatch(/"name":"line_open","q":"[A-Za-z0-9_-]+"/);
+  expect(all).not.toMatch(/lat|lon|user|email/i);
+  await ctx.close();
+});
+
+const emptyOverview = { total: 0, phones: 0, by_line: [], by_day: [], recent: [] };
+test('owner dashboard: buses by day, pick a date and a stop', async ({ page }) => {
+  const asked: { p_day: string; p_stop: string | null }[] = [];
+  await page.route('**/rest/v1/rpc/admin_overview', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(emptyOverview) }));
+  await page.route('**/rest/v1/rpc/admin_bus_day', (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}') as { p_day: string; p_stop: string | null };
+    asked.push(body);
+    const byStop = body.p_stop != null;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      day: body.p_day, stop: body.p_stop,
+      by_line: [{ route_id: 'D2', reports: byStop ? 1 : 4, phones: byStop ? 1 : 3, crowding: 3.5, ride: 1.5, timing: 1.2, cleanliness: 1, crowded_share: 0.5, opens: byStop ? null : 3, rides: byStop ? null : 1 }],
+      by_hour: [{ hour: 10, reports: 2 }, { hour: 19, reports: 1 }],
+    }) });
+  });
+  await comeBackWithCode(page, 'admin');
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.getByRole('button', { name: 'Buses by day' }).click();
+  await expect(page.getByRole('cell', { name: 'D2' })).toBeVisible();
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  expect(asked[0]).toEqual({ p_day: today, p_stop: null });
+  await expect(page.locator('tbody tr').first()).toContainText('4 (3)');
+  await expect(page.getByText('10:00')).toBeVisible();
+  await page.getByLabel('Day').fill('2026-12-21');
+  await expect.poll(() => asked.at(-1)?.p_day).toBe('2026-12-21');
+  await page.getByLabel('Stop').fill('Navrangpura');
+  await expect.poll(() => asked.at(-1)?.p_stop).toBe('DEMO_NAV');
+  await expect(page.locator('tbody tr').first()).toContainText('1 (1)');
+  await expect(page.getByText(/not recorded per stop/)).toBeVisible();
+  await page.getByLabel('Stop').fill('');
+  await expect.poll(() => asked.at(-1)?.p_stop).toBe(null);
+});
+
+const signedInAs = async (page: Page, email = 'rider@example.com'): Promise<void> => {
+  const tok = `${b64({ alg: 'HS256' })}.${b64({ email, sub: 'u1' })}.sig`;
+  await page.addInitScript((t) => localStorage.setItem('headway.acct', JSON.stringify({ access: t, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'rider@example.com' })), tok);
+};
+
+test('account: save home, work and gym, change one, clear one', async ({ page }) => {
+  await signedInAs(page);
+  type Row = { kind: string; name: string; lat: number; lon: number };
+  let rows: Row[] = [];
+  const posted: string[] = [], deleted: string[] = [];
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/rest/v1/saved_places**', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') { const b = JSON.parse(req.postData() ?? '{}') as Row; posted.push(req.url() + ' ' + JSON.stringify(b)); rows = [...rows.filter((r) => r.kind !== b.kind), b]; return route.fulfill({ status: 201, body: '' }); }
+    if (req.method() === 'DELETE') { deleted.push(req.url()); rows = rows.filter((r) => !req.url().includes(`kind=eq.${r.kind}`)); return route.fulfill({ status: 204, body: '' }); }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+  });
+  await page.goto('/#/account');
+  await expect(page.getByRole('heading', { name: 'Saved places' })).toBeVisible();
+  await expect(page.getByText('Only you can see these')).toBeVisible();
+  await page.getByRole('button', { name: 'Set Home' }).click();
+  await page.getByLabel('Home').fill('Navrangpura');
+  await page.locator('.picker li[role=option]').first().click();
+  await expect(page.getByText('Navrangpura').first()).toBeVisible();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toContain('on_conflict=user_id,kind');
+  expect(posted[0]).toContain('"kind":"home"');
+  expect(posted[0]).toContain('"name":"Navrangpura"');
+  expect(posted[0]).toContain('"user_id":"u1"');
+  expect(JSON.parse(posted[0]!.split(' ').slice(1).join(' ')).lat).toBeCloseTo(23.0364, 3);
+  await page.getByRole('button', { name: 'Set Gym' }).click();
+  await page.getByLabel('Gym').fill('Maninagar');
+  await page.locator('.picker li[role=option]').first().click();
+  await expect.poll(() => posted.length).toBe(2);
+  await page.getByRole('button', { name: 'Clear Home' }).click();
+  await expect.poll(() => deleted.length).toBe(1);
+  expect(deleted[0]).toContain('kind=eq.home');
+  expect(deleted[0]).toContain('user_id=eq.u1');
+  await expect(page.getByRole('button', { name: 'Set Home' })).toBeVisible();
+});
+
+test('account: a place outside Ahmedabad is not saved', async ({ page, context }) => {
+  // Place search already hides results outside the area, so the way in is the phone's own location (here: Mumbai).
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 18.922, longitude: 72.8347 });
+  await signedInAs(page);
+  const posted: string[] = [];
+  await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/rest/v1/saved_places**', (route) => { if (route.request().method() === 'POST') posted.push('x'); return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }); });
+  await page.goto('/#/account');
+  await page.getByRole('button', { name: 'Set Work' }).click();
+  await page.getByRole('button', { name: 'Use my location' }).click();
+  await expect(page.getByText(/Ahmedabad area/i)).toBeVisible();
+  expect(posted).toHaveLength(0);
+});
+
+test('plan: saved places appear as one-tap shortcuts when signed in, and not when signed out', async ({ page }) => {
+  await signedInAs(page);
+  await page.route('**/rest/v1/saved_places**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ kind: 'home', name: 'Navrangpura', lat: 23.0364, lon: 72.5614 }, { kind: 'gym', name: 'Maninagar', lat: 22.9967, lon: 72.6008 }]) }));
+  await page.goto('/#/go');
+  await expect(page.getByRole('button', { name: 'Home' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gym' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Work' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Home' }).first().click();
+  await expect(page.getByPlaceholder('From: place, address or stop')).toHaveValue('Navrangpura');
+});
+
+test('plan: From starts as the current location, and a chosen From is left alone', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('headway.locask', '1'));
+  await page.goto('/#/go');
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('My location');
+  await expect(page.getByLabel('To', { exact: true })).toHaveValue('');
+  // A From already in the link (a shared or saved trip) is never replaced.
+  await page.goto('/#/go?f=' + encodeURIComponent('s:DEMO_NAV'));
+  await expect(page.getByLabel('From', { exact: true })).not.toHaveValue('My location');
+  await ctx.close();
+});
+
+test('plan: location blocked, From stays empty with no error', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  await page.goto('/#/go');
+  await expect(page.getByLabel('To', { exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('alert').filter({ hasText: /./ })).toHaveCount(0);
+  await ctx.close();
+});
+
+test('first open asks about location once, with a reason, and the app works if the rider says not now', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  await page.goto('/');
+  const ask = page.getByRole('dialog', { name: /location/i });
+  await expect(ask).toBeVisible();
+  await expect(ask).toContainText(/never leave your phone|only how far along/i);
+  await ask.getByRole('button', { name: 'Not now' }).click();
+  await expect(ask).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('dialog')).toHaveCount(0); // asked once only
+  await page.locator('nav.tabs a[href="#/routes"]').click(); // the app still works
+  await expect(page).toHaveURL(/#\/routes/);
+  await ctx.close();
+});
+
+test('first open: Allow location asks the browser, and nothing is asked when it is already allowed', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 } });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { (window as unknown as { __asked: number }).__asked = 0; const g = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation); navigator.geolocation.getCurrentPosition = (...a) => { (window as unknown as { __asked: number }).__asked++; return g(...a); }; });
+  await page.goto('/');
+  const ask = page.getByRole('dialog', { name: /location/i });
+  await expect(ask).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(0); // no browser prompt until the rider agrees
+  await ask.getByRole('button', { name: 'Allow location' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBeGreaterThan(0);
+  const granted = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  const p2 = await granted.newPage();
+  await p2.goto('/');
+  await p2.waitForTimeout(500);
+  await expect(p2.getByRole('dialog')).toHaveCount(0);
+  await granted.close(); await ctx.close();
+});
+
+test('plan: signed out, there are no saved-place shortcuts and no request for them', async ({ page }) => {
+  let asked = 0;
+  await page.route('**/rest/v1/saved_places**', (route) => { asked++; return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }); });
+  await page.goto('/#/go');
+  await expect(page.getByPlaceholder('From: place, address or stop')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Home' })).toHaveCount(0);
+  expect(asked).toBe(0);
+});
+
 test('a rider who is not the owner does not see the admin button', async ({ page }) => {
   await page.route('**/rest/v1/profiles**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[{"user_id":"u1","username":"rider","avatar":"bus","photo_url":null}]' }));
   await page.route('**/rest/v1/rpc/is_admin', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'false' }));
-  await page.addInitScript((tok) => { localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'rider@example.com' })); }, fakeToken);
+  await page.addInitScript((tok) => { localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'rider@example.com' })); }, fakeToken);
   await page.goto('/#/account');
   await expect(page.getByText('Your profile')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open admin dashboard' })).toBeHidden();
@@ -221,7 +516,7 @@ test('live bus: share my ride sends only distance along the route, and the rider
   const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
   await ctx.route('**/*.supabase.co/**', fakeBackend);
   await ctx.addInitScript((tok) => {
-    localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3600e3, uid: 'u1', email: 'me@example.com' }));
+    localStorage.setItem('headway.acct', JSON.stringify({ access: tok, refresh: 'r', expires: Date.now() + 3 * 86400e3, uid: 'u1', email: 'me@example.com' }));
     // A phone standing at Vastrapur, the start of line M1.
     navigator.geolocation.watchPosition = (ok: PositionCallback) => { setTimeout(() => ok({ coords: { latitude: 23.0378, longitude: 72.529, accuracy: 10 } } as GeolocationPosition), 100); return 1; };
   }, fakeToken);
