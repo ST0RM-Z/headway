@@ -10,6 +10,7 @@ import { renderHome } from './ui/screens-home.ts';
 import { flushOutbox } from './ui/feedback.ts';
 import { track } from './ui/analytics.ts';
 import { captureAdminSession, renderAdmin } from './ui/admin.ts';
+import { captureAccountSession, renderAccount } from './ui/account.ts';
 import { renderAbout } from './ui/screens-about.ts';
 import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
@@ -34,7 +35,7 @@ const TABS: [string, string, string, IconName][] = [
 
 function shell(active: string, body: Node): HTMLElement {
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, h('h1', null, h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: '28', height: '28' }), 'headway', IS_PROD ? null : h('span', { class: 'envchip', title: `This is the ${APP_ENV} environment, not the live app.` }, APP_ENV.toUpperCase())), tt ? scheduleBanner(tt) : null),
+    h('header', { class: 'top' }, h('h1', null, h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: '28', height: '28' }), 'headway', IS_PROD ? null : h('span', { class: 'envchip', title: `This is the ${APP_ENV} environment, not the live app.` }, APP_ENV.toUpperCase())), h('div', { class: 'topr' }, h('a', { class: 'acctlink', href: '#/account', 'aria-label': 'Account' }, icon('user', 22)), tt ? scheduleBanner(tt) : null)),
     h('p', { class: 'offnote', role: 'status' }, 'You are offline. Trips, stops and built-in places still work.'),
     h('main', { id: 'main' }, body),
     h('p', { class: 'foot' }, h('a', { href: '#/about' }, 'About Headway')),
@@ -59,6 +60,7 @@ function render(): void {
     else if (a === 'go') show(shell('plan', renderPlan(tt, r)));
     else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
     else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
+    else if (a === 'account') show(shell('', renderAccount()));
     else if (a === 'admin') show(shell('', renderAdmin(tt)));
     else if (a === 'about') show(shell('', renderAbout()));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
@@ -96,7 +98,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 async function boot(): Promise<void> {
-  captureAdminSession(); // coming back from the owner's sign-in email
+  if (!captureAccountSession()) captureAdminSession(); // coming back from Google, or from the owner's sign-in email
   show(h('p', { class: 'boot' }, 'Loading schedule…'));
   try {
     tt = await loadTimetable();

@@ -296,3 +296,17 @@ a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .dropalert p { margin: 4px 0 0; font-weight: 600; }
 @keyframes dropnudge { 50% { transform: scale(1.02); } }
 @media (prefers-reduced-motion: reduce) { .dropalert { animation: none; } }
+
+.top > .topr { flex-direction: row; align-items: center; gap: 8px; }
+.acctlink { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--brand); background: var(--card, #fff); }
+.avatar { display: inline-grid; place-items: center; border-radius: 50%; color: #fff; object-fit: cover; flex: none; }
+.avpreview { display: flex; justify-content: center; padding: 8px 0; }
+.avpicks { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; padding: 6px 0 10px; }
+.avbtn { border: 3px solid transparent; border-radius: 50%; padding: 2px; background: none; cursor: pointer; }
+.avbtn.on { border-color: var(--brand); }
+.account .photo { position: relative; display: block; text-align: center; margin: 4px 0 12px; }
+.sr { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.fld { display: block; font-weight: 600; margin: 8px 0; }
+.fld input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 12px; font-size: 1rem; border: 1px solid var(--line); border-radius: 12px; }
+.btn.danger { color: #a33; }
+.account .btn { margin-top: 8px; width: 100%; }

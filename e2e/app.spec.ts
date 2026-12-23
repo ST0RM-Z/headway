@@ -135,3 +135,36 @@ test('one stop before the get-off stop, the ride screen says get ready', async (
   await page.clock.fastForward('00:21:00');
   await expect(page.locator('.dropalert')).toBeVisible();
 });
+
+test('account: sign in with Google, then pick a username and icon', async ({ page }) => {
+  let saved = '';
+  let taken = true;
+  await page.route('**/rest/v1/profiles**', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      if (taken) { taken = false; return route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"23505"}' }); }
+      saved = req.postData() ?? ''; return route.fulfill({ status: 201, body: '' });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.goto('/#/account');
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  // Back from Google: the session comes in the address, with ?next=account.
+  await page.goto('about:blank');
+  await page.goto(`/?next=account#access_token=${fakeToken.replace('owner@example.com', 'owner@example.com')}&refresh_token=r&expires_in=3600&token_type=bearer`);
+  await expect(page.getByText('Set up your profile')).toBeVisible();
+  expect(page.url()).not.toContain('access_token');
+  await page.getByLabel('Username').fill('a');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Use 3 to 20 letters')).toBeVisible();
+  await page.getByLabel('Username').fill('Metro_Fan');
+  await page.getByRole('radio', { name: 'Metro' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('That username is taken')).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect(saved).toContain('"username":"Metro_Fan"');
+  expect(saved).toContain('"avatar":"metro"');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+});
