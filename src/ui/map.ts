@@ -70,16 +70,16 @@ export function addStops(view: MapView, tt: Timetable, onTap: (id: string) => vo
     data: { type: 'FeatureCollection', features: tt.stops.map((s) => ({ type: 'Feature', properties: { id: s.id, name: s.name, hi: s.id === highlightId ? 1 : 0 }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) } as never,
   });
   map.addLayer({
-    id: 'stops', type: 'circle', source: 'stops', minzoom: 12.5,
+    id: 'stops', type: 'circle', source: 'stops', minzoom: 9,
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 12.5, 2.5, 16, 7],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 13, 5.5, 16, 9],
       'circle-color': ['case', ['==', ['get', 'hi'], 1], '#e8710a', '#0a7d55'],
-      'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
+      'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
     },
   });
   map.addLayer({
-    id: 'stop-names', type: 'symbol', source: 'stops', minzoom: 15,
-    layout: { 'text-field': ['get', 'name'], 'text-size': 11, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'text-font': ['Noto Sans Regular'] },
+    id: 'stop-names', type: 'symbol', source: 'stops', minzoom: 13.5,
+    layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'text-font': ['Noto Sans Bold'] },
     paint: { 'text-color': '#33443c', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
   map.on('click', 'stops', (e) => {

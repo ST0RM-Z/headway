@@ -5,7 +5,8 @@ import { badge, lookups, stopHref } from './format.ts';
 import { onLeave } from './lifecycle.ts';
 import { lastKnownFix, locate } from './place.ts';
 import { getSaved } from './saved.ts';
-import { AHMEDABAD, addStops, createMap, type MapView } from './map.ts';
+import { AHMEDABAD, addStops, createMap, fit, type MapView } from './map.ts';
+import { scheduleNote } from './banner.ts';
 
 /** "Now", "5", "12", then a clock time once it is more than an hour away. */
 export function minutesText(departs: number, now: number): { text: string; unit: string } {
@@ -92,7 +93,8 @@ export function renderHome(tt: Timetable): HTMLElement {
     if (!r.ok) { note.textContent = r.reason; status.textContent = r.reason; status.hidden = false; return; }
     note.textContent = ''; status.hidden = true;
     fix = r.at;
-    view?.showUser(r.at); view?.flyTo(r.at, 15);
+    view?.showUser(r.at);
+    if (view) fit(view, [r.at, ...nearest(tt, r.at, 3).map((n) => tt.stops[n.index]!)], 70);
     draw();
   };
   const fab = h('button', { class: 'fab', type: 'button', 'aria-label': 'Show my location', on: { click: () => void where() } }, '◎');
@@ -130,7 +132,7 @@ export function renderHome(tt: Timetable): HTMLElement {
         h('button', { class: 'btn primary', type: 'button', on: { click: () => void where() } }, 'Show stops near me'),
         note));
     }
-    feed.appendChild(h('p', { class: 'hint center' }, 'Scheduled times, not live.'));
+    feed.appendChild(h('p', { class: 'hint center' }, scheduleNote(tt)));
   };
   draw();
   const timer = setInterval(draw, 30000);
