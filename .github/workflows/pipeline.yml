@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with: { ref: '${{ github.ref }}', token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
+        with: { ref: '${{ github.ref }}', fetch-depth: 0, token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
       - name: Container smoke test (sit image)
         run: scripts/smoke-docker.sh sit "${{ github.sha }}"
       - name: Promote dev to sit
@@ -79,7 +79,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { ref: '${{ github.ref }}', token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
+        with: { ref: '${{ github.ref }}', fetch-depth: 0, token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
       - uses: actions/setup-node@v4
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
@@ -114,7 +114,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { ref: '${{ github.ref }}', token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
+        with: { ref: '${{ github.ref }}', fetch-depth: 0, token: '${{ secrets.PROMOTE_TOKEN || github.token }}' }
       - uses: actions/setup-node@v4
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
