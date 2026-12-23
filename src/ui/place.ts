@@ -2,6 +2,7 @@ import { icon } from './icons.ts';
 import type { LatLon, Timetable } from '../core/types.ts';
 import { searchStopIndices } from '../core/index.ts';
 import { clear, debounce, h } from './dom.ts';
+import { track } from './analytics.ts';
 import { nameSpot, searchMore, searchPlaces, type Found } from './geocode.ts';
 import { searchBuiltIn } from './places-index.ts';
 import { pickOnMap } from './pin.ts';
@@ -93,6 +94,7 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
 
   // Offline results (stops, built-in places) show on every keystroke; only the online lookup waits for a pause in typing.
   let seq = 0;
+  const reported = new Set<string>();
   const refresh = (): void => {
     const text = input.value.trim();
     if (value && input.value !== value.name) value = null; // typing again discards the earlier choice
@@ -141,7 +143,14 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
         icon('search', 16), ' ', seen.size ? 'Search more places' : `No places found for “${text}”. Tap to search more`));
     };
     void searchBuiltIn(text, lastFix).then((own) => { if (!live()) return; own.forEach(addOpt); renderMore(); });
-    if (navigator.onLine) onlineLookup(text, id, (rows) => { if (!live()) return; rows.forEach(addOpt); renderMore(); });
+    if (navigator.onLine) onlineLookup(text, id, (rows) => {
+      if (!live()) return;
+      rows.forEach(addOpt);
+      renderMore();
+      // Nothing anywhere matched: remember what was searched, so the missing place can be added.
+      const key = text.toLowerCase();
+      if (hits.length === 0 && seen.size === 0 && !reported.has(key)) { reported.add(key); track('search_empty', { q: text }); }
+    });
   };
   const onlineLookup = debounce((text: string, id: number, done: (rows: Found[]) => void) => {
     if (id !== seq) return;

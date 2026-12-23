@@ -253,3 +253,26 @@ a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 /* Weather over the map */
 .wx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .wxchip { position: absolute; left: 12px; bottom: 44px; z-index: 5; padding: 7px 12px; border-radius: 18px; background: var(--card); color: var(--ink); font-weight: 700; font-size: .85rem; box-shadow: 0 2px 10px #0003; }
+
+/* Owner dashboard */
+.admin { display: grid; gap: 12px; }
+.admin input[type=email] { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; margin: 8px 0; }
+.admin .chips { margin-top: 10px; }
+.admin .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.admin .row .btn { margin: 0; min-height: 40px; padding: 6px 14px; }
+.adminbody { display: grid; gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.stat { background: var(--card); border-radius: 16px; padding: 14px; display: grid; gap: 2px; box-shadow: var(--shadow, 0 1px 2px #0001); }
+.stat strong { font-size: 1.7rem; color: var(--brand); line-height: 1.1; }
+.stat span { font-size: .8rem; color: var(--muted); font-weight: 600; }
+.tablewrap { overflow-x: auto; }
+.admin table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.admin th, .admin td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.admin th { color: var(--muted); font-weight: 700; }
+.bars { display: grid; gap: 6px; }
+.bar { display: grid; grid-template-columns: 48px 1fr 34px; gap: 8px; align-items: center; font-size: .8rem; }
+.bar .bt { background: var(--line); border-radius: 6px; height: 12px; overflow: hidden; }
+.bar .bt i { display: block; height: 100%; background: var(--brand); border-radius: 6px; }
+.bar .bv { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.admin .stats, .adminbody > .stats { padding: 0 12px; }
+.admin .card .plain { padding-left: 18px; }

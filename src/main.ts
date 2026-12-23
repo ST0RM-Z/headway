@@ -8,6 +8,8 @@ import { renderPlan, renderResults } from './ui/screens-plan.ts';
 import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
 import { flushOutbox } from './ui/feedback.ts';
+import { track } from './ui/analytics.ts';
+import { captureAdminSession, renderAdmin } from './ui/admin.ts';
 import { renderAbout } from './ui/screens-about.ts';
 import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
@@ -57,6 +59,7 @@ function render(): void {
     else if (a === 'go') show(shell('plan', renderPlan(tt, r)));
     else if (a === 'trip') show(shell('plan', renderResults(tt, r)));
     else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
+    else if (a === 'admin') show(shell('', renderAdmin(tt)));
     else if (a === 'about') show(shell('', renderAbout()));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
     else if (a === 'line' && b) show(shell('home', renderLine(tt, b, r)));
@@ -93,6 +96,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 async function boot(): Promise<void> {
+  captureAdminSession(); // coming back from the owner's sign-in email
   show(h('p', { class: 'boot' }, 'Loading schedule…'));
   try {
     tt = await loadTimetable();
@@ -104,6 +108,7 @@ async function boot(): Promise<void> {
     return;
   }
   render();
+  track('app_open');
   // Save the place list for offline search once the app is up and idle.
   if (navigator.onLine) { setTimeout(warmPlaces, 2500); setTimeout(() => void flushOutbox(), 4000); }
 }
