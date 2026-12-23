@@ -16,7 +16,9 @@ nwr["name"]["leisure"~"^(park|stadium|sports_centre|garden)$"](${BBOX});
 nwr["name"]["railway"~"^(station|halt)$"](${BBOX});
 nwr["name"]["office"](${BBOX});
 );out center tags;`;
-const MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// Overpass refuses anonymous clients (HTTP 406), so say who is asking.
+const HEADERS = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', 'user-agent': 'headway-build/0.1 (+https://github.com/ST0RM-Z/headway)' };
 
 type El = { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
 
@@ -40,7 +42,7 @@ export function compact(elements: El[]): [string, string, number, number, string
 async function main(): Promise<void> {
   for (const url of MIRRORS) {
     try {
-      const res = await fetch(url, { method: 'POST', body: `data=${encodeURIComponent(Q)}`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(200_000) });
+      const res = await fetch(url, { method: 'POST', body: `data=${encodeURIComponent(Q)}`, headers: HEADERS, signal: AbortSignal.timeout(200_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const rows = compact(((await res.json()) as { elements: El[] }).elements);
       if (rows.length < 500) throw new Error(`only ${rows.length} places`);
