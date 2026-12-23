@@ -42,11 +42,39 @@ jobs:
         run: npm run check:data
       - name: Type check
         run: npm run typecheck
+      - name: Dependency audit (no known high-severity problems in what ships to riders)
+        run: npm audit --omit=dev --audit-level=high
       - name: Unit tests
         run: npm test
       - name: Build (dev)
         run: npm run build
         env: { VITE_APP_ENV: dev, GITHUB_SHA: '${{ github.sha }}' }
+      - name: Database tests (schema + every migration + behaviour checks)
+        run: |
+          ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1 || { sudo apt-get update -qq; sudo apt-get install -y -qq postgresql; }
+          bash scripts/test-sql.sh
+
+  # ---------------------------------------------------------------- every pull request also runs the browser tests
+  e2e-pr:
+    name: browser tests (pull request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.ref }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Build (uat)
+        run: npm run build
+        env: { VITE_APP_ENV: uat, GITHUB_SHA: '${{ github.sha }}' }
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end tests (search, trips, rides, sharing, sign-in screens, admin)
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: pr-e2e-report, path: 'test-results/', if-no-files-found: ignore }
 
   # ---------------------------------------------------------------- SIT: the image builds and behaves
   sit:
@@ -139,5 +167,6 @@ jobs:
         uses: ./.github/actions/publish-image
         with: { env: prod, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
       - name: Wait for prod to be live
-        if: ${{ vars.URL_PROD != '' }}
-        run: scripts/wait-for-deploy.sh "${{ vars.URL_PROD }}" prod "${{ github.sha }}"
+        run: scripts/wait-for-deploy.sh "${{ vars.URL_PROD || 'https://headway-two-sooty.vercel.app' }}" prod "${{ github.sha }}"
+      - name: Live check (headers, version, private data refused, database awake)
+        run: node --experimental-strip-types scripts/live-check.ts "${{ vars.URL_PROD || 'https://headway-two-sooty.vercel.app' }}" prod "${{ github.sha }}"

@@ -39,7 +39,8 @@ export async function searchPlaces(text: string, near?: LatLon | null): Promise<
   const ctl = (inflight = new AbortController());
   const timer = setTimeout(() => ctl.abort(), 6000);
   try {
-    const c = near && inArea(near) ? near : { lat: 23.0225, lon: 72.5714 };
+    // Only a rounded position (about 1 km) is ever sent, and only to rank nearer places first.
+    const c = near && inArea(near) ? { lat: Math.round(near.lat * 100) / 100, lon: Math.round(near.lon * 100) / 100 } : { lat: 23.0225, lon: 72.5714 };
     const url = `${API}/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&lat=${c.lat}&lon=${c.lon}&bbox=${AREA.w},${AREA.s},${AREA.e},${AREA.n}`;
     const res = await fetch(url, { signal: ctl.signal });
     if (!res.ok) return [];
