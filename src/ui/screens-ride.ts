@@ -1,7 +1,7 @@
 import { cumulative, formatClock, localParts, nextDepartures, nowEpoch, pointAlong, scheduledAlong, stopBefore, tripStopTimes } from '../core/index.ts';
 import type { Departure, LatLon, Timetable } from '../core/types.ts';
 import { clear, h } from './dom.ts';
-import { badge, lookups, stopHref } from './format.ts';
+import { badge, lookups, routeColor, stopHref } from './format.ts';
 import { onLeave, type HashRoute } from './lifecycle.ts';
 import { track } from './analytics.ts';
 import { feedbackCard, fetchSummary, summaryText } from './feedback.ts';
@@ -14,6 +14,10 @@ export const lineHref = (routeId: string, pattern: number, atStopId: string, toS
   `#/line/${encodeURIComponent(routeId)}?p=${pattern}&at=${encodeURIComponent(atStopId)}${toStopId ? `&to=${encodeURIComponent(toStopId)}` : ''}`;
 const rideHref = (routeId: string, pattern: number, atStopId: string, toStopId?: string): string =>
   lineHref(routeId, pattern, atStopId, toStopId).replace('#/line/', '#/ride/');
+
+/** What riders call the vehicle on this line. */
+const vehicleOf = (tt: Timetable, route: number): string => (tt.routes[route]!.mode === 'metro' ? 'train' : 'bus');
+const cap = (w: string): string => w[0]!.toUpperCase() + w.slice(1);
 
 type Trip = { pattern: number; pos: number; board: number; toPos: number; times: number[]; departure: Departure };
 
@@ -32,11 +36,11 @@ function findTrip(tt: Timetable, routeId: string, q: URLSearchParams, now: numbe
   const sp = tt.stopPatterns[board] ?? new Int32Array();
   let pos = -1;
   for (let i = 0; i < sp.length; i += 2) if (sp[i] === pattern) { pos = sp[i + 1] as number; break; }
-  if (pos < 0 || pos >= p.stops.length - 1) return 'This bus does not leave from that stop.';
+  if (pos < 0 || pos >= p.stops.length - 1) return `This ${vehicleOf(tt, p.route)} does not leave from that stop.`;
   const departure = nextDepartures(tt, board, now, 60).find((d) => d.pattern === pattern);
   if (!departure) return 'No more buses on this line from that stop today.';
   const times = tripStopTimes(tt, pattern, pos, departure.departs, now);
-  if (!times) return 'Could not work out the times for this bus.';
+  if (!times) return `Could not work out the times for this ${vehicleOf(tt, p.route)}.`;
   const to = lk.stops.get(q.get('to') ?? '');
   let toPos = -1;
   if (to !== undefined) for (let i = pos + 1; i < p.stops.length; i++) if (p.stops[i] === to) { toPos = i; break; }
@@ -76,7 +80,7 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   return h('div', { class: 'linepage' },
     h('section', { class: 'card' },
       h('div', { class: 'row' }, badge(tt, p.route), h('h2', null, p.headsign || last.name)),
-      h('p', { class: 'hint' }, `Next bus from ${boardStop.name}: ${mins <= 0 ? 'now' : `in ${mins} min`} (${clockOf(t.departure.departs)})`)),
+      h('p', { class: 'hint' }, `Next ${vehicleOf(tt, p.route)} from ${boardStop.name}: ${mins <= 0 ? 'now' : `in ${mins} min`} (${clockOf(t.departure.departs)})`)),
     h('section', { class: 'card' },
       h('p', { class: 'hint' }, t.toPos > 0 ? `Getting off at ${tt.stops[p.stops[t.toPos]!]!.name}: ${stopsBetween} stop${stopsBetween === 1 ? '' : 's'}, about ${minutes((t.times[t.toPos] as number) - t.departure.departs)} min.` : 'Tap the stop where you want to get off.'),
       h('ol', { class: 'stoplist' }, rows)),
@@ -109,6 +113,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const body = h('div', { class: 'ridebody' });
   let feedbackState: 'idle' | 'shown' | 'done' = 'idle';
   let nudged = false;
+  const vh = vehicleOf(tt, p.route);
   const routePts: LatLon[] = Array.from(p.stops, (si) => tt.stops[si]!);
   const cum = cumulative(routePts);
   const key = tripKey(routeId, fixed.pattern, fixed.times[0] as number);
@@ -122,14 +127,14 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const stopSharing = (): void => { sharing?.stop(); sharing = null; };
   const shareBtn = h('button', { class: 'btn ghost', type: 'button' });
   const paintShare = (): void => {
-    shareBtn.textContent = sharing ? 'Stop sharing my ride' : 'Share my ride to show the bus live';
+    shareBtn.textContent = sharing ? 'Stop sharing my ride' : `Share my ride to show the ${vh} live`;
     shareNote.textContent = sharing ? '' : signedIn() ? 'Only how far along the route you are is shared, never your location or name. Off by default for each ride.' : 'Sign in on the account page first, so sharing can be kept honest.';
   };
   shareBtn.addEventListener('click', () => {
     if (sharing) { stopSharing(); paintShare(); return; }
     if (!signedIn()) { location.hash = '#/account'; return; }
     sharing = startSharing(key, routePts);
-    sharing.onState((st) => { shareNote.textContent = st === 'sharing' ? 'Sharing: riders on this bus can see where it is.' : st === 'off-route' ? 'You look off the route, so nothing is shared right now.' : st === 'denied' ? 'Location is blocked for this site, so nothing can be shared.' : 'Waiting for a clear location fix.'; });
+    sharing.onState((st) => { shareNote.textContent = st === 'sharing' ? `Sharing: riders on this ${vh} can see where it is.` : st === 'off-route' ? 'You look off the route, so nothing is shared right now.' : st === 'denied' ? 'Location is blocked for this site, so nothing can be shared.' : 'Waiting for a clear location fix.'; });
     paintShare(); shareNote.textContent = 'Looking for your location…';
   });
   paintShare();
@@ -137,7 +142,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     if (!v) { mapBox.remove(); return; }
     if (left) { v.destroy(); return; }
     onLeave(v.destroy);
-    dots = drawRide(v, routePts, '#0a7d55');
+    dots = drawRide(v, routePts, routeColor(tt, p.route));
     drawDots();
   });
   const drawDots = (): void => {
@@ -153,8 +158,8 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     if (busFix && trusted()) {
       const at = stopBefore(cum, busFix.progress);
       const nx = Math.min(at + 1, p.stops.length - 1);
-      liveNote.textContent = `Rider-reported: the bus is between ${tt.stops[p.stops[at]!]!.name} and ${tt.stops[p.stops[nx]!]!.name} (${busFix.riders} rider${busFix.riders === 1 ? '' : 's'}, ${busFix.age} s ago).`;
-    } else liveNote.textContent = 'No rider is sharing this bus right now, so the dot follows the schedule.';
+      liveNote.textContent = `Rider-reported: the ${vh} is between ${tt.stops[p.stops[at]!]!.name} and ${tt.stops[p.stops[nx]!]!.name} (${busFix.riders} rider${busFix.riders === 1 ? '' : 's'}, ${busFix.age} s ago).`;
+    } else liveNote.textContent = `No rider is sharing this ${vh} right now, so the dot follows the schedule.`;
     drawDots();
   };
   void pollBus();
@@ -180,10 +185,10 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       headline = `You have reached ${tt.stops[p.stops[dest]!]!.name}`;
       sub = 'Journey complete.';
     } else if (finished) {
-      headline = 'This bus has reached its last stop';
+      headline = `This ${vh} has reached its last stop`;
       sub = 'Journey complete.';
     } else if (!departed) {
-      headline = `Bus leaves ${boardStop.name} in ${minutes((times[fixed.pos] as number) - now)} min`;
+      headline = `${cap(vh)} leaves ${boardStop.name} in ${minutes((times[fixed.pos] as number) - now)} min`;
       sub = `Scheduled ${clockOf(times[fixed.pos] as number)}`;
     } else {
       const nx = Math.min(cur + 1, n - 1);
@@ -206,11 +211,11 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       const passed = departed && i < cur;
       const isNow = departed && i === cur && !arrived && !finished;
       rows.push(h('li', { class: `stoprow${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}${i < end ? ' ontrip' : ''}` },
-        h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'nm' }, tt.stops[p.stops[i]!]!.name, isNow ? h('small', null, 'Bus should be here') : null), h('span', { class: 'tm' }, clockOf(times[i] as number))));
+        h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'nm' }, tt.stops[p.stops[i]!]!.name, isNow ? h('small', null, `${cap(vh)} should be here`) : null), h('span', { class: 'tm' }, clockOf(times[i] as number))));
     }
     body.appendChild(h('section', { class: 'card ridemapcard' }, mapBox, liveNote, shareBtn, shareNote));
     body.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));
-    body.appendChild(h('p', { class: 'hint' }, 'Times follow the schedule, not live. The bus may be early or late.'));
+    body.appendChild(h('p', { class: 'hint' }, `Times follow the schedule, not live. The ${vh} may be early or late.`));
     if (departed && feedbackState === 'idle') {
       feedbackState = 'shown';
       slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; }));

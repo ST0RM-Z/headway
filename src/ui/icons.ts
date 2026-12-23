@@ -18,7 +18,7 @@ export const ICONS = {
   walk: [c(13, 4.5, 1.8), p('M9 21l2.5-6.5-1.5-3 2-3.5 3 2.5 2.5 1M11.5 14.5l3.5 2 1 4.5')],
   bus: [r(4, 3, 16, 15, 3), p('M4 11h16M6.5 18v2.5M17.5 18v2.5'), c(8, 14.5, 1, true), c(16, 14.5, 1, true)],
   brts: [r(4, 2.5, 16, 12.5, 3), p('M4 9h16'), c(8, 12, 0.9, true), c(16, 12, 0.9, true), p('M3 19h4M10 19h4M17 19h4')],
-  metro: [r(5, 3, 14, 14, 4), p('M5 10h14M8 17l-2 4M16 17l2 4'), c(9, 13.5, 1, true), c(15, 13.5, 1, true)],
+  metro: [r(2.5, 5, 19, 11, 3), p('M2.5 11h19M8.5 5v6M15.5 5v6'), c(7, 18.5, 1.4), c(17, 18.5, 1.4), p('M2 21.5h20')],
 } satisfies Record<string, Part[]>;
 
 export type IconName = keyof typeof ICONS;
