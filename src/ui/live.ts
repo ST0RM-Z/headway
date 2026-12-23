@@ -12,13 +12,12 @@ export const tripKey = (routeId: string, pattern: number, firstStopEpoch: number
 
 export type BusFix = { progress: number; riders: number; age: number };
 
+/** Resolves with the position (or null when nobody shares). Throws when the server could not be reached, so callers can back off. */
 export async function fetchBus(key: string): Promise<BusFix | null> {
-  try {
-    const r = await fetch(`${BASE}/rest/v1/rpc/bus_position`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_trip: key }) });
-    if (!r.ok) return null;
-    const j = await r.json() as BusFix | null;
-    return j && typeof j.progress === 'number' ? j : null;
-  } catch { return null; }
+  const r = await fetch(`${BASE}/rest/v1/rpc/bus_position`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_trip: key }) });
+  if (!r.ok) throw new Error(`bus_position ${r.status}`);
+  const j = await r.json() as BusFix | null;
+  return j && typeof j.progress === 'number' ? j : null;
 }
 
 export async function send(key: string, progress: number): Promise<void> {
