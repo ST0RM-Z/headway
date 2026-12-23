@@ -96,7 +96,7 @@ jobs:
         with: { env: sit, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
       - name: Wait for sit to be live
         if: ${{ vars.URL_SIT != '' }}
-        run: scripts/wait-for-deploy.sh "${{ vars.URL_SIT }}" sit "${{ github.sha }}"
+        run: bash scripts/wait-for-deploy.sh "${{ vars.URL_SIT }}" sit "${{ github.sha }}"
 
   # ---------------------------------------------------------------- UAT: real browser journeys
   uat:
@@ -130,7 +130,7 @@ jobs:
         with: { env: uat, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
       - name: Wait for uat to be live
         if: ${{ vars.URL_UAT != '' }}
-        run: scripts/wait-for-deploy.sh "${{ vars.URL_UAT }}" uat "${{ github.sha }}"
+        run: bash scripts/wait-for-deploy.sh "${{ vars.URL_UAT }}" uat "${{ github.sha }}"
 
   # ---------------------------------------------------------------- PROD: final checks, then main moves
   prod:
@@ -167,6 +167,6 @@ jobs:
         uses: ./.github/actions/publish-image
         with: { env: prod, token: '${{ secrets.GITHUB_TOKEN }}', sha: '${{ github.sha }}' }
       - name: Wait for prod to be live
-        run: scripts/wait-for-deploy.sh "${{ vars.URL_PROD || 'https://headway-two-sooty.vercel.app' }}" prod "${{ github.sha }}"
+        run: bash scripts/wait-for-deploy.sh "${{ vars.URL_PROD || 'https://headway-two-sooty.vercel.app' }}" prod "${{ github.sha }}"
       - name: Live check (headers, version, private data refused, database awake)
         run: node --experimental-strip-types scripts/live-check.ts "${{ vars.URL_PROD || 'https://headway-two-sooty.vercel.app' }}" prod "${{ github.sha }}"
