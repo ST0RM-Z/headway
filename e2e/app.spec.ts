@@ -46,6 +46,10 @@ test('works offline after the first visit', async ({ page, context }) => {
 test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
   const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
   const page = await ctx.newPage();
+  const sent: string[] = [];
+  // Never talk to the real database from a test.
+  await page.route('**/rest/v1/**', (route) => { if (route.request().method() === 'POST' && route.request().url().includes('/ride_reports')) sent.push(route.request().postData() ?? ''); return route.fulfill(route.request().url().includes('/rpc/') ? { status: 200, contentType: 'application/json', body: '[]' } : { status: 201, body: '' }); });
+  await page.clock.install();
   await page.goto('/');
   await page.locator('a.dep').first().click();
   await expect(page.getByText('You board here')).toBeVisible();
@@ -53,6 +57,12 @@ test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
   await expect(page.getByText('You get off here')).toBeVisible();
   await page.locator('a.btn.go').click();
   await expect(page.getByText('Get off at')).toBeVisible();
-  await expect(page.getByText('not live')).toBeVisible();
+  await expect(page.getByText('not live').first()).toBeVisible();
+  await page.clock.fastForward('30:00'); // the bus has left, so the question card appears
+  await page.getByRole('button', { name: 'Packed' }).click();
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Thank you')).toBeVisible();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toContain('"crowding":4');
   await ctx.close();
 });

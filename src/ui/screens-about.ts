@@ -18,7 +18,7 @@ export function renderAbout(): HTMLElement {
       h('ul', { class: 'plain' }, svc.map((s) => h('li', null, h('strong', null, s.purpose), ` · ${s.host} · ${s.basedOn}`)))),
     h('section', { class: 'card' },
       h('h3', null, 'What we collect'),
-      h('p', null, 'Nothing yet. Your location stays on your phone and is used only to find stops near you. If we add rider reports later, they will be anonymous, opt-in and described here first.')),
+      h('p', null, 'Your location stays on your phone and is used only to find stops near you. If you answer "How\'s your ride?", we store your answers, the line, the stop you boarded at, the time, and a random code made on your phone to stop spam. No name, no account, no location trail. Answering is always optional. Answers are stored in Mumbai, India.')),
     h('section', { class: 'card' },
       h('h3', null, 'Map and place data'),
       h('p', null, '© OpenStreetMap contributors. Place names come from OpenStreetMap, which anyone can improve at openstreetmap.org.')),

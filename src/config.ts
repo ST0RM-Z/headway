@@ -12,7 +12,12 @@ export const SERVICES = {
   photon: { url: 'https://photon.komoot.io', host: 'photon.komoot.io', purpose: 'Searching places by name', basedOn: 'OpenStreetMap data' },
   /** Place search on tap, and the fallback when Photon fails. */
   nominatim: { url: 'https://nominatim.openstreetmap.org', host: 'nominatim.openstreetmap.org', purpose: 'Searching more places on tap', basedOn: 'OpenStreetMap data' },
+  /** Anonymous rider answers. Our own database, hosted in Mumbai. */
+  reports: { url: 'https://gizesrifzmtwqzxobnny.supabase.co', host: 'gizesrifzmtwqzxobnny.supabase.co', purpose: 'Anonymous rider answers, stored in Mumbai, India', basedOn: 'Supabase (Postgres)' },
 } as const;
+
+/** Publishable key: safe to ship. It can only add a report and read a line summary; row-level security blocks everything else. */
+export const REPORTS_KEY = 'sb_publishable_5oc8VxwJyPrqRugjN3i0_Q_hbrorfui';
 
 /** Area the place searches are limited to: Ahmedabad and Gandhinagar. */
 export const AREA = { w: 72.3, s: 22.85, e: 72.85, n: 23.35 } as const;

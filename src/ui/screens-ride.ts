@@ -3,6 +3,7 @@ import type { Departure, Timetable } from '../core/types.ts';
 import { clear, h } from './dom.ts';
 import { badge, lookups, stopHref } from './format.ts';
 import { onLeave, type HashRoute } from './lifecycle.ts';
+import { feedbackCard, fetchSummary, summaryText } from './feedback.ts';
 
 export const lineHref = (routeId: string, pattern: number, atStopId: string, toStopId?: string): string =>
   `#/line/${encodeURIComponent(routeId)}?p=${pattern}&at=${encodeURIComponent(atStopId)}${toStopId ? `&to=${encodeURIComponent(toStopId)}` : ''}`;
@@ -75,7 +76,19 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       h('ol', { class: 'stoplist' }, rows)),
     h('div', { class: 'gobar' },
       h('a', { class: 'btn go', href: rideHref(routeId, t.pattern, boardStop.id, toId && t.toPos > 0 ? toId : undefined) }, 'Go')),
+    summaryCard(routeId),
     h('p', { class: 'hint' }, 'Scheduled times, not live.'));
+}
+
+/** Rider-reported summary, filled in when it arrives. Hidden until 5 riders have reported. */
+function summaryCard(routeId: string): HTMLElement {
+  const box = h('section', { class: 'card', hidden: true });
+  void fetchSummary(routeId).then((sm) => {
+    if (!sm) return;
+    box.replaceChildren(h('strong', null, 'Rider reports'), h('p', null, summaryText(sm)), h('p', { class: 'hint' }, `Reported by ${sm.reports} riders in the last 14 days, not live.`));
+    box.hidden = false;
+  });
+  return box;
 }
 
 /** The journey itself: where the bus should be by the schedule, the next stop and when to get off. */
@@ -87,6 +100,8 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const p = tt.patterns[fixed.pattern]!;
   const boardStop = tt.stops[fixed.board]!;
   const body = h('div', { class: 'ridebody' });
+  let feedbackState: 'idle' | 'shown' | 'done' = 'idle';
+  const slot = h('div', { class: 'feedslot' });
   const draw = () => {
     const now = nowEpoch();
     clear(body);
@@ -128,6 +143,11 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     }
     body.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));
     body.appendChild(h('p', { class: 'hint' }, 'Following the schedule, not live. The bus may be early or late.'));
+    if (departed && feedbackState === 'idle') {
+      feedbackState = 'shown';
+      slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; }));
+    }
+    body.appendChild(slot);
     body.appendChild(h('a', { class: 'btn ghost', href: arrived || finished ? '#/' : lineHref(routeId, fixed.pattern, boardStop.id, r.q.get('to') ?? undefined) }, arrived || finished ? 'Done' : 'End journey'));
   };
   draw();
