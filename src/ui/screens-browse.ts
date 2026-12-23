@@ -6,6 +6,7 @@ import { isSaved, toggleSaved } from './saved.ts';
 import { badge, lookups, modesIn, routeHref, stopHref } from './format.ts';
 import { MODE_LABEL } from '../core/types.ts';
 import { onLeave } from './lifecycle.ts';
+import { lineHref } from './screens-ride.ts';
 
 function notFound(what: string, href: string): HTMLElement {
   return h('section', { class: 'card error' }, h('p', null, `${what} not found. The schedule may have changed.`), h('a', { class: 'btn', href }, 'Back'));
@@ -31,7 +32,7 @@ export function renderStop(tt: Timetable, id: string): HTMLElement {
     for (const d of deps) {
       const p = localParts(d.departs);
       const mins = Math.round((d.departs - now) / 60);
-      board.appendChild(h('li', null, h('div', { class: 'dep' }, badge(tt, d.route), h('span', { class: 'to' }, d.headsign || routeLabel(tt, d.route)),
+      board.appendChild(h('li', null, h('a', { class: 'dep', href: lineHref(tt.routes[d.route]!.id, d.pattern, stop.id) }, badge(tt, d.route), h('span', { class: 'to' }, d.headsign || routeLabel(tt, d.route)),
         h('span', { class: 'at' }, p.dayNum === today ? formatClock(p.sec) : `${dayLabel(p.dayNum, today)} ${formatClock(p.sec)}`,
           mins >= 0 && mins <= 60 ? h('span', { class: 'hint' }, mins <= 0 ? ' now' : ` in ${mins} min`) : null))));
     }

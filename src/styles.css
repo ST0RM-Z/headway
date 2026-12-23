@@ -210,3 +210,31 @@ main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .dep .mins { flex-direction: column; align-items: flex-end; gap: 2px; min-width: 84px; }
 .dep .next { font-size: .78rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .dep .first small { font-size: .8rem; font-weight: 700; color: var(--muted); }
+
+/* Tappable departure rows, line page, ride screen */
+.deprow { list-style: none; }
+a.dep { text-decoration: none; color: inherit; -webkit-tap-highlight-color: transparent; }
+a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.stoplist { list-style: none; margin: 0; padding: 0; }
+.stoprow a, .stoprow { position: relative; }
+.stoprow > a, .stoprow:not(:has(a)) { display: flex; align-items: center; gap: 12px; padding: 12px 4px; min-height: 48px; text-decoration: none; color: inherit; }
+.stoprow + .stoprow { border-top: 1px solid var(--line); }
+.stoprow .dot { width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--brand); background: var(--card, #fff); flex: none; }
+.stoprow .nm { flex: 1; min-width: 0; font-weight: 600; }
+.stoprow .nm small { display: block; font-weight: 600; font-size: .72rem; color: var(--brand); }
+.stoprow .tm { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.stoprow.here .dot, .stoprow.now .dot { background: var(--brand); }
+.stoprow.dest { background: color-mix(in srgb, var(--signal) 22%, transparent); border-radius: 10px; }
+.stoprow.dest .dot { border-color: var(--signal); background: var(--signal); }
+.stoprow.passed { opacity: .45; }
+.gobar { position: sticky; bottom: 76px; padding: 8px 0; }
+.btn.go { display: block; text-align: center; font-size: 1.2rem; font-weight: 800; padding: 16px; }
+.ridehead h2 { margin: 8px 0 4px; font-size: 1.25rem; }
+.getoff { border-left: 6px solid var(--signal); }
+.btn.ghost { display: block; text-align: center; background: transparent; color: var(--brand); border: 2px solid var(--brand); }
+.btn.go { background: var(--brand); color: var(--brand-ink); border: 0; border-radius: 16px; box-shadow: 0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent); }
+.btn.ghost { border-radius: 16px; padding: 14px; font-weight: 700; margin-top: 4px; text-decoration: none; }
+.linepage > .hint, .ridebody > .hint { padding: 0 8px; }
+.linepage, .ridebody { display: grid; gap: 12px; }
+.gobar { background: linear-gradient(transparent, var(--bg) 40%); }
+.gobar { padding: 8px 12px; } .linepage > .btn, .ridebody > .btn { margin: 0 12px; }

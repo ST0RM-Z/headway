@@ -8,6 +8,7 @@ import { renderPlan, renderResults } from './ui/screens-plan.ts';
 import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
 import { renderAbout } from './ui/screens-about.ts';
+import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
 import { APP_ENV, IS_PROD } from './env.ts';
 import { scheduleBanner } from './ui/banner.ts';
@@ -57,6 +58,8 @@ function render(): void {
     else if (a === 'stop' && b) show(shell('home', renderStop(tt, b)));
     else if (a === 'about') show(shell('', renderAbout()));
     else if (a === 'routes') show(shell('routes', renderRoutes(tt)));
+    else if (a === 'line' && b) show(shell('home', renderLine(tt, b, r)));
+    else if (a === 'ride' && b) show(shell('home', renderRide(tt, b, r)));
     else if (a === 'route' && b) show(shell('routes', renderRoute(tt, b)));
     else show(shell('plan', notFound()));
   } catch (e) {

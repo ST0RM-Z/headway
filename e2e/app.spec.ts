@@ -42,3 +42,17 @@ test('works offline after the first visit', async ({ page, context }) => {
   await page.getByPlaceholder('Where to?').fill('nav');
   await expect(page.locator('.results')).toContainText('Navrangpura');
 });
+
+test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await expect(page.getByText('You board here')).toBeVisible();
+  await page.locator('.stoprow:not(.here) a').nth(2).click();
+  await expect(page.getByText('You get off here')).toBeVisible();
+  await page.locator('a.btn.go').click();
+  await expect(page.getByText('Get off at')).toBeVisible();
+  await expect(page.getByText('not live')).toBeVisible();
+  await ctx.close();
+});

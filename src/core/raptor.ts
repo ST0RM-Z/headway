@@ -508,3 +508,26 @@ export function nextDepartures(tt: Timetable, stop: number, after: number, limit
   cand.sort((a, b) => a.departs - b.departs || a.routeName.localeCompare(b.routeName) || a.headsign.localeCompare(b.headsign));
   return cand.slice(0, limit);
 }
+
+/**
+ * Scheduled times (epoch seconds) at every stop of the trip that leaves `pos` of `pattern` at `departs`.
+ * `now` picks the service day, the same one `nextDepartures` used. Returns null when no trip matches.
+ */
+export function tripStopTimes(tt: Timetable, pattern: number, pos: number, departs: number, now: number): number[] | null {
+  const p = tt.patterns[pattern];
+  if (!p || pos < 0 || pos >= p.stops.length) return null;
+  const n = p.stops.length;
+  const prep = prepare(tt);
+  const { dayNum } = localParts(now);
+  const midnight = midnightEpoch(dayNum);
+  const v = virtualFor(tt, prep, pattern, dayNum);
+  for (let at = 0; at < v.count; at++) {
+    const trip = v.trip[at] as number;
+    const shift = v.shift[at] as number;
+    if (midnight + (p.dep[trip * n + pos] as number) + shift !== departs) continue;
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) out.push(midnight + (i < pos ? (p.arr[trip * n + i] as number) : i === pos ? (p.dep[trip * n + i] as number) : (p.arr[trip * n + i] as number)) + shift);
+    return out;
+  }
+  return null;
+}

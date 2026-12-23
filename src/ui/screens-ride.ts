@@ -1,0 +1,137 @@
+import { formatClock, localParts, nextDepartures, nowEpoch, tripStopTimes } from '../core/index.ts';
+import type { Departure, Timetable } from '../core/types.ts';
+import { clear, h } from './dom.ts';
+import { badge, lookups, stopHref } from './format.ts';
+import { onLeave, type HashRoute } from './lifecycle.ts';
+
+export const lineHref = (routeId: string, pattern: number, atStopId: string, toStopId?: string): string =>
+  `#/line/${encodeURIComponent(routeId)}?p=${pattern}&at=${encodeURIComponent(atStopId)}${toStopId ? `&to=${encodeURIComponent(toStopId)}` : ''}`;
+const rideHref = (routeId: string, pattern: number, atStopId: string, toStopId?: string): string =>
+  lineHref(routeId, pattern, atStopId, toStopId).replace('#/line/', '#/ride/');
+
+type Trip = { pattern: number; pos: number; board: number; toPos: number; times: number[]; departure: Departure };
+
+function minutes(seconds: number): number {
+  return Math.max(0, Math.round(seconds / 60));
+}
+
+/** The next bus of this pattern from the boarding stop, with the scheduled time at every stop. */
+function findTrip(tt: Timetable, routeId: string, q: URLSearchParams, now: number): Trip | string {
+  const lk = lookups(tt);
+  const ri = lk.routes.get(routeId);
+  const board = lk.stops.get(q.get('at') ?? '');
+  const pattern = Number(q.get('p'));
+  const p = tt.patterns[pattern];
+  if (ri === undefined || board === undefined || !p || p.route !== ri) return 'That line or stop is not in the schedule any more.';
+  const sp = tt.stopPatterns[board] ?? new Int32Array();
+  let pos = -1;
+  for (let i = 0; i < sp.length; i += 2) if (sp[i] === pattern) { pos = sp[i + 1] as number; break; }
+  if (pos < 0 || pos >= p.stops.length - 1) return 'This bus does not leave from that stop.';
+  const departure = nextDepartures(tt, board, now, 60).find((d) => d.pattern === pattern);
+  if (!departure) return 'No more buses on this line from that stop today.';
+  const times = tripStopTimes(tt, pattern, pos, departure.departs, now);
+  if (!times) return 'Could not work out the times for this bus.';
+  const to = lk.stops.get(q.get('to') ?? '');
+  let toPos = -1;
+  if (to !== undefined) for (let i = pos + 1; i < p.stops.length; i++) if (p.stops[i] === to) { toPos = i; break; }
+  return { pattern, pos, board, toPos, times, departure };
+}
+
+function problem(text: string): HTMLElement {
+  return h('section', { class: 'card error' }, h('p', null, text), h('a', { class: 'btn', href: '#/' }, 'Back to nearby'));
+}
+
+function clockOf(t: number): string {
+  return formatClock(localParts(t).sec);
+}
+
+/** A line's stops, from where you board. Tap a stop to say where you get off, then Go. */
+export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLElement {
+  const now = nowEpoch();
+  const t = findTrip(tt, routeId, r.q, now);
+  if (typeof t === 'string') return problem(t);
+  const p = tt.patterns[t.pattern]!;
+  const boardStop = tt.stops[t.board]!;
+  const last = tt.stops[p.stops[p.stops.length - 1]!]!;
+  const mins = minutes(t.departure.departs - now);
+  const toId = r.q.get('to') ?? undefined;
+  const rows = Array.from(p.stops, (si, i) => ({ si, i })).filter((x) => x.i >= t.pos).map(({ si, i }) => {
+    const s = tt.stops[si]!;
+    const here = i === t.pos, dest = i === t.toPos;
+    const next = lineHref(routeId, t.pattern, boardStop.id, dest ? undefined : s.id);
+    return h('li', { class: `stoprow${here ? ' here' : ''}${dest ? ' dest' : ''}` },
+      h('a', { href: here ? stopHref(s.id) : next },
+        h('span', { class: 'dot', 'aria-hidden': 'true' }),
+        h('span', { class: 'nm' }, s.name, here ? h('small', null, 'You board here') : dest ? h('small', null, 'You get off here') : null),
+        h('span', { class: 'tm' }, clockOf(t.times[i]!))));
+  });
+  const stopsBetween = t.toPos > 0 ? t.toPos - t.pos : 0;
+  return h('div', { class: 'linepage' },
+    h('section', { class: 'card' },
+      h('div', { class: 'row' }, badge(tt, p.route), h('h2', null, p.headsign || last.name)),
+      h('p', { class: 'hint' }, `Next bus from ${boardStop.name}: ${mins <= 0 ? 'now' : `in ${mins} min`} (${clockOf(t.departure.departs)})`)),
+    h('section', { class: 'card' },
+      h('p', { class: 'hint' }, t.toPos > 0 ? `Getting off at ${tt.stops[p.stops[t.toPos]!]!.name}: ${stopsBetween} stop${stopsBetween === 1 ? '' : 's'}, about ${minutes((t.times[t.toPos] as number) - t.departure.departs)} min.` : 'Tap the stop where you want to get off.'),
+      h('ol', { class: 'stoplist' }, rows)),
+    h('div', { class: 'gobar' },
+      h('a', { class: 'btn go', href: rideHref(routeId, t.pattern, boardStop.id, toId && t.toPos > 0 ? toId : undefined) }, 'Go')),
+    h('p', { class: 'hint' }, 'Scheduled times, not live.'));
+}
+
+/** The journey itself: where the bus should be by the schedule, the next stop and when to get off. */
+export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLElement {
+  const first = findTrip(tt, routeId, r.q, nowEpoch());
+  if (typeof first === 'string') return problem(first);
+  // Pin the bus we started with, so the screen keeps following it after it leaves the stop.
+  const fixed = first;
+  const p = tt.patterns[fixed.pattern]!;
+  const boardStop = tt.stops[fixed.board]!;
+  const body = h('div', { class: 'ridebody' });
+  const draw = () => {
+    const now = nowEpoch();
+    clear(body);
+    const times = fixed.times;
+    const n = p.stops.length;
+    let cur = fixed.pos;
+    while (cur + 1 < n && (times[cur + 1] as number) <= now) cur++;
+    const departed = now >= (times[fixed.pos] as number);
+    const dest = fixed.toPos > 0 ? fixed.toPos : -1;
+    const arrived = dest > 0 && now >= (times[dest] as number);
+    const finished = !arrived && cur >= n - 1;
+    let headline: string, sub: string;
+    if (arrived) {
+      headline = `You have reached ${tt.stops[p.stops[dest]!]!.name}`;
+      sub = 'Journey complete.';
+    } else if (finished) {
+      headline = 'This bus has reached its last stop';
+      sub = 'Journey complete.';
+    } else if (!departed) {
+      headline = `Bus leaves ${boardStop.name} in ${minutes((times[fixed.pos] as number) - now)} min`;
+      sub = `Scheduled ${clockOf(times[fixed.pos] as number)}`;
+    } else {
+      const nx = Math.min(cur + 1, n - 1);
+      headline = `Next stop: ${tt.stops[p.stops[nx]!]!.name}`;
+      sub = `Scheduled ${clockOf(times[nx] as number)}, in ${minutes((times[nx] as number) - now)} min`;
+    }
+    body.appendChild(h('section', { class: 'card ridehead' }, h('div', { class: 'row' }, badge(tt, p.route), h('strong', null, p.headsign || tt.stops[p.stops[n - 1]!]!.name)), h('h2', null, headline), h('p', { class: 'hint' }, sub)));
+    if (dest > 0 && !arrived) {
+      const left = dest - Math.max(cur, fixed.pos);
+      body.appendChild(h('section', { class: 'card getoff' }, h('strong', null, `Get off at ${tt.stops[p.stops[dest]!]!.name}`), h('p', null, `${left} stop${left === 1 ? '' : 's'} to go, about ${minutes((times[dest] as number) - now)} min (${clockOf(times[dest] as number)})`)));
+    }
+    const end = dest > 0 ? dest : n - 1;
+    const rows = [];
+    for (let i = fixed.pos; i <= end; i++) {
+      const passed = departed && i < cur;
+      const isNow = departed && i === cur && !arrived && !finished;
+      rows.push(h('li', { class: `stoprow${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}` },
+        h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'nm' }, tt.stops[p.stops[i]!]!.name, isNow ? h('small', null, 'Bus should be here') : null), h('span', { class: 'tm' }, clockOf(times[i] as number))));
+    }
+    body.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));
+    body.appendChild(h('p', { class: 'hint' }, 'Following the schedule, not live. The bus may be early or late.'));
+    body.appendChild(h('a', { class: 'btn ghost', href: arrived || finished ? '#/' : lineHref(routeId, fixed.pattern, boardStop.id, r.q.get('to') ?? undefined) }, arrived || finished ? 'Done' : 'End journey'));
+  };
+  draw();
+  const timer = setInterval(draw, 15000);
+  onLeave(() => clearInterval(timer));
+  return h('div', { class: 'ridepage' }, body);
+}

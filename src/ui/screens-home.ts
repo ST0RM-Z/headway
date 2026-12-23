@@ -10,6 +10,7 @@ import { searchBuiltIn } from './places-index.ts';
 import { getSaved } from './saved.ts';
 import { AHMEDABAD, addStops, createMap, fit, type MapView } from './map.ts';
 import { scheduleNote } from './banner.ts';
+import { lineHref } from './screens-ride.ts';
 
 /** "Now", "5", "12", then a clock time once it is more than an hour away. */
 export function minutesText(departs: number, now: number): { text: string; unit: string } {
@@ -20,7 +21,7 @@ export function minutesText(departs: number, now: number): { text: string; unit:
   return { text: formatClock(p.sec), unit: '' };
 }
 
-type Group = { route: number; headsign: string; times: number[] };
+type Group = { route: number; headsign: string; pattern: number; times: number[] };
 
 /** Next departures at a stop, grouped by route and direction, a few times each. */
 function groups(deps: Departure[]): Group[] {
@@ -28,7 +29,7 @@ function groups(deps: Departure[]): Group[] {
   for (const d of deps) {
     const k = `${d.route}|${d.headsign}`;
     let g = map.get(k);
-    if (!g) map.set(k, (g = { route: d.route, headsign: d.headsign, times: [] }));
+    if (!g) map.set(k, (g = { route: d.route, headsign: d.headsign, pattern: d.pattern, times: [] }));
     if (g.times.length < 3) g.times.push(d.departs);
   }
   return [...map.values()].sort((a, b) => (a.times[0] as number) - (b.times[0] as number));
@@ -53,10 +54,10 @@ function stopCard(tt: Timetable, idx: number, metres: number | null, now: number
     h('a', { class: 'stophead', href: stopHref(s.id) }, h('strong', null, s.name), dist ? h('span', { class: 'dist' }, dist) : null),
     gs.length === 0
       ? h('p', { class: 'hint' }, 'No scheduled departures soon.')
-      : h('ul', { class: 'rows' }, gs.map((g) => h('li', { class: 'dep' },
+      : h('ul', { class: 'rows' }, gs.map((g) => h('li', { class: 'deprow' }, h('a', { class: 'dep', href: lineHref(tt.routes[g.route]!.id, g.pattern, s.id) },
           badge(tt, g.route),
           h('span', { class: 'to' }, g.headsign || 'Terminus'),
-          depTimes(g.times, now)))));
+          depTimes(g.times, now))))));
 }
 
 function nearest(tt: Timetable, at: LatLon, n: number): { index: number; m: number }[] {
