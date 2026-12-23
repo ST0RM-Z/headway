@@ -1,4 +1,14 @@
+import { createRequire } from 'node:module';
 import { expect, test, type Route } from '@playwright/test';
+
+const { PNG } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle') as { PNG: { sync: { read: (b: Buffer) => { width: number; height: number; data: Buffer } } } };
+/** A map style with no tiles, so the map draws offline and only our own line and dots show. */
+const BLANK_STYLE = JSON.stringify({ version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e9efe9' } }] });
+const countColour = (png: { width: number; height: number; data: Buffer }, rgb: number[], tol: number): number => {
+  let n = 0;
+  for (let i = 0; i < png.data.length; i += 4) if (Math.abs(png.data[i]! - rgb[0]!) < tol && Math.abs(png.data[i + 1]! - rgb[1]!) < tol && Math.abs(png.data[i + 2]! - rgb[2]!) < tol) n++;
+  return n;
+};
 
 // These run against the demo schedule (36 made-up stops). They check the journeys that matter most.
 
@@ -179,6 +189,7 @@ test('live bus: share my ride sends only distance along the route, and the rider
   }, fakeToken);
   const page = await ctx.newPage();
   const pings: string[] = []; let deleted = false;
+  await ctx.route('**/tiles.openfreemap.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: BLANK_STYLE }));
   await page.route('**/rest/v1/rpc/bus_position', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"progress":1200,"riders":2,"age":4}' }));
   await page.route('**/rest/v1/live_pings**', (route) => {
     const m = route.request().method();
@@ -192,6 +203,10 @@ test('live bus: share my ride sends only distance along the route, and the rider
   await page.locator('.stoprow:not(.here) a').last().click();
   await page.locator('a.btn.go').click();
   await expect(page.getByText('Rider-reported: the bus is between')).toBeVisible();
+  // The map really draws: the route line (green) and the rider-reported dot (orange) are on the canvas.
+  await expect(page.locator('.ridemap canvas')).toBeVisible();
+  await expect.poll(async () => countColour(PNG.sync.read(await page.locator('.ridemap').screenshot()), [232, 113, 10], 14)).toBeGreaterThan(30);
+  expect(countColour(PNG.sync.read(await page.locator('.ridemap').screenshot()), [10, 125, 85], 14)).toBeGreaterThan(300);
   await page.getByRole('button', { name: 'Share my ride to show the bus live' }).click();
   await expect.poll(() => pings.length).toBeGreaterThan(0);
   expect(pings[0]).toContain('"trip_key"');
