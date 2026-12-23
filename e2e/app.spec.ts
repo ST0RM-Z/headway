@@ -48,17 +48,20 @@ test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
   const page = await ctx.newPage();
   const sent: string[] = [];
   // Never talk to the real database from a test.
+  await page.route('**/api.open-meteo.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
   await page.route('**/rest/v1/**', (route) => { if (route.request().method() === 'POST' && route.request().url().includes('/ride_reports')) sent.push(route.request().postData() ?? ''); return route.fulfill(route.request().url().includes('/rpc/') ? { status: 200, contentType: 'application/json', body: '[]' } : { status: 201, body: '' }); });
-  await page.clock.install();
+  // Pin the clock to 10:00 India time today, so the test does not depend on when CI happens to run.
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(process.env.E2E_NOW ?? `${today}T10:00:00+05:30`) });
   await page.goto('/');
   await page.locator('a.dep').first().click();
   await expect(page.getByText('You board here')).toBeVisible();
-  await page.locator('.stoprow:not(.here) a').nth(2).click();
+  await page.locator('.stoprow:not(.here) a').last().click();
   await expect(page.getByText('You get off here')).toBeVisible();
   await page.locator('a.btn.go').click();
   await expect(page.getByText('Get off at')).toBeVisible();
   await expect(page.getByText('not live').first()).toBeVisible();
-  await page.clock.fastForward('30:00'); // the bus has left, so the question card appears
+  await page.clock.fastForward('03:00:00'); // however long the wait was, the bus has now left, so the question card appears
   await page.getByRole('button', { name: 'Packed' }).click();
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Thank you')).toBeVisible();
