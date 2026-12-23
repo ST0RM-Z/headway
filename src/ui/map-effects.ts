@@ -3,8 +3,7 @@ import type { Sky } from './weather.ts';
 type P = { x: number; y: number; v: number; l: number; a: number };
 
 /**
- * Draws the weather over a map: rain, thunderstorm flashes, snow, drifting fog and cloud shadow, a faint sun
- * glow by day and stars on a clear night. It never blocks touches. Returns a function that stops it.
+ * Draws the weather over a map: rain, thunderstorm flashes, snow, drifting fog and cloud shadow, stars on a clear night. It never blocks touches. Returns a function that stops it.
  * With "reduce motion" on, it paints one still frame (a tint) and nothing moves.
  */
 export function startEffects(host: HTMLElement, sky: Sky, night: boolean): () => void {
@@ -43,12 +42,6 @@ export function startEffects(host: HTMLElement, sky: Sky, night: boolean): () =>
       const c = sky === 'fog' ? (night ? '170,180,195' : '235,240,240') : (night ? '10,15,30' : '70,80,90');
       g.addColorStop(0, `rgba(${c},${sky === 'fog' ? 0.5 : 0.16})`); g.addColorStop(1, `rgba(${c},0)`);
       ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    if (sky === 'clear' && !night) {
-      const g = ctx.createRadialGradient(w * 0.9, 0, 0, w * 0.9, 0, w * 0.8);
-      const pulse = 0.2 + 0.04 * Math.sin(t / 2500);
-      g.addColorStop(0, `rgba(255,214,102,${pulse})`); g.addColorStop(1, 'rgba(255,214,102,0)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     }
     for (const s of stars) {
       ctx.globalAlpha = 0.35 + 0.6 * Math.abs(Math.sin(t / 900 + s.p));

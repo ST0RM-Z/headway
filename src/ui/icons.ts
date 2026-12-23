@@ -9,9 +9,10 @@ const c = (cx: number, cy: number, r: number, fill = false): Part => ['circle', 
 const r = (x: number, y: number, w: number, hh: number, rx: number): Part => ['rect', { x: String(x), y: String(y), width: String(w), height: String(hh), rx: String(rx) }];
 
 export const ICONS = {
+  user: [c(12, 8, 3.6), p('M4.5 20.5a7.5 7.5 0 0 1 15 0')],
   nearby: [p('M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z'), c(12, 9.5, 2.5)],
   go: [c(6, 18, 2.5), c(18, 6, 2.5), p('M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5')],
-  lines: [p('M9 6h11M9 12h11M9 18h11'), c(4.5, 6, 1.4, true), c(4.5, 12, 1.4, true), c(4.5, 18, 1.4, true)],
+  lines: [p('M12 3l9 5-9 5-9-5 9-5z'), p('M3 12.5l9 5 9-5'), p('M3 17l9 5 9-5')],
   locate: [c(12, 12, 7), c(12, 12, 2.4, true), p('M12 2v3M12 19v3M2 12h3M19 12h3')],
   search: [c(11, 11, 6.5), p('M16 16l4.5 4.5')],
   walk: [c(13, 4.5, 1.8), p('M9 21l2.5-6.5-1.5-3 2-3.5 3 2.5 2.5 1M11.5 14.5l3.5 2 1 4.5')],

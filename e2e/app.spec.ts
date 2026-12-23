@@ -1,6 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 
 // These run against the demo schedule (36 made-up stops). They check the journeys that matter most.
+
+// Tests must never write to the real database. Every test starts with the backend answering "ok, nothing";
+// a test that cares about a call registers its own, more specific, route afterwards (the last one registered wins).
+const fakeBackend = (route: Route): Promise<void> => route.fulfill(route.request().url().includes('/rpc/') ? { status: 200, contentType: 'application/json', body: '[]' } : { status: 201, body: '' });
+test.beforeEach(async ({ page }) => { await page.route('**/*.supabase.co/**', fakeBackend); });
 
 test('home loads with the brand and the three tabs', async ({ page }) => {
   await page.goto('/');
@@ -45,6 +50,7 @@ test('works offline after the first visit', async ({ page, context }) => {
 
 test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
   const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
   const page = await ctx.newPage();
   const sent: string[] = [];
   // Never talk to the real database from a test.
@@ -68,4 +74,97 @@ test('tap a bus, pick where to get off, press Go', async ({ browser }) => {
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toContain('"crowding":4');
   await ctx.close();
+});
+
+const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
+const fakeToken = `${b64({ alg: 'HS256' })}.${b64({ email: 'owner@example.com' })}.sig`;
+
+test('owner dashboard: sign-in screen, then rider answers and usage', async ({ page }) => {
+  await page.route('**/rest/v1/rpc/admin_overview', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    total: 12, phones: 7,
+    by_line: [{ route_id: 'D2', reports: 9, phones: 5, crowding: 3.4, ride: 1.6, timing: 2.2, cleanliness: 1.9, crowded_share: 0.78 }],
+    by_day: [{ day: '2026-12-22', reports: 5 }, { day: '2026-12-23', reports: 7 }],
+    recent: [{ created_at: '2026-12-23T10:00:00Z', route_id: 'D2', stop_id: 'DEMO_VAS', crowding: 4, ride: null, timing: 2, cleanliness: null }],
+  }) }));
+  await page.route('**/rest/v1/rpc/admin_analytics', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    visits: 40, by_day: [{ day: '2026-12-23', visits: 40 }], counts: { search_empty: 3, ride_go: 5, trip_planned: 8, no_trip: 2 }, trips: { found: 8, none: 2 },
+    empty_searches: [{ q: 'south bopal', n: 3, visits: 2 }],
+  }) }));
+  await page.goto('/#/admin');
+  await expect(page.getByText('Owner sign-in')).toBeVisible();
+  // Coming back from the sign-in email: a fresh page load with the session in the address.
+  await page.goto('about:blank');
+  await page.goto(`/#access_token=${fakeToken}&expires_in=3600&refresh_token=x&token_type=bearer&type=magiclink`);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByText('By line')).toBeVisible();
+  await expect(page.locator('.stat').first()).toContainText('12');
+  expect(page.url()).not.toContain('access_token');
+  await page.getByRole('button', { name: 'Usage' }).click();
+  await expect(page.getByText('Searches that found nothing').first()).toBeVisible();
+  await expect(page.getByText('south bopal')).toBeVisible();
+});
+
+test('owner dashboard refuses someone who is not the owner', async ({ page }) => {
+  await page.route('**/rest/v1/rpc/admin_overview', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"code":"42501","message":"not allowed"}' }));
+  await page.goto(`/#access_token=${fakeToken}&expires_in=3600&token_type=bearer`);
+  await expect(page.getByText('is not allowed to see this')).toBeVisible();
+});
+
+test('usage events are sent anonymously and never include a stop search that found something', async ({ page }) => {
+  const sent: string[] = [];
+  await page.route('**/rest/v1/events', (route) => { sent.push(route.request().postData() ?? ''); return route.fulfill({ status: 201, body: '' }); });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'headway' })).toBeVisible();
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  expect(sent[0]).toContain('"name":"app_open"');
+  expect(sent[0]).not.toContain('"q"');
+});
+
+test('one stop before the get-off stop, the ride screen says get ready', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await page.locator('.stoprow:not(.here) a').last().click();
+  await page.locator('a.btn.go').click();
+  await expect(page.locator('.dropalert')).toHaveCount(0);
+  await page.clock.fastForward('00:21:00');
+  await expect(page.locator('.dropalert')).toBeVisible();
+});
+
+test('account: sign in with Google, then pick a username and icon', async ({ page }) => {
+  let saved = '';
+  let taken = true;
+  await page.route('**/rest/v1/profiles**', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      if (taken) { taken = false; return route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"23505"}' }); }
+      saved = req.postData() ?? ''; return route.fulfill({ status: 201, body: '' });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
+  await page.goto('/#/account');
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  // Back from Google: the session comes in the address, with ?next=account.
+  await page.goto('about:blank');
+  await page.goto(`/?next=account#access_token=${fakeToken.replace('owner@example.com', 'owner@example.com')}&refresh_token=r&expires_in=3600&token_type=bearer`);
+  await expect(page.getByText('Set up your profile')).toBeVisible();
+  expect(page.url()).not.toContain('access_token');
+  await page.getByLabel('Username').fill('a');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Use 3 to 20 letters')).toBeVisible();
+  await page.getByLabel('Username').fill('Metro_Fan');
+  await page.getByRole('radio', { name: 'Metro' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('That username is taken')).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect(saved).toContain('"username":"Metro_Fan"');
+  expect(saved).toContain('"avatar":"metro"');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
 });

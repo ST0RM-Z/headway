@@ -2,6 +2,7 @@ import { icon } from './icons.ts';
 import { NoNearbyStopsError, dayLabel, formatClock, formatDuration, isDayCovered, localParts, midnightEpoch, nowEpoch, parseClock, planTrip, dayNumToYmd, ymdToDayNum } from '../core/index.ts';
 import type { Itinerary, Leg, Timetable } from '../core/types.ts';
 import { h } from './dom.ts';
+import { track } from './analytics.ts';
 import { badge, modeChips, modesIn, parseModes, routeColor, stopHref } from './format.ts';
 import { MODE_LABEL, type Mode } from '../core/types.ts';
 import type { HashRoute } from './lifecycle.ts';
@@ -20,6 +21,8 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   const go = () => {
     const from = from_.get(), to = to_.get();
     if (!from || !to) { error.textContent = !from ? 'Pick where you are starting from.' : 'Pick where you are going.'; return; }
+    const A = placeLatLon(tt, from), B = placeLatLon(tt, to);
+    if (A && B && Math.hypot((A.lat - B.lat) * 111000, (A.lon - B.lon) * 102000) < 150) { error.textContent = 'Start and destination are the same place. Pick a different destination.'; return; }
     let at = 'now';
     if (mode.value === 'at') {
       const sec = parseClock(time.value);
@@ -88,6 +91,7 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
     list = planTrip(tt, { from: a, to: b, departAt, modes, maxWalk: walkM });
   } catch (e) {
     if (e instanceof NoNearbyStopsError) {
+      track('no_trip');
       const side = e.side === 'from' ? 'your start' : 'your destination';
       const bigger = WALKS.filter((w) => w > walkM);
       const widen = bigger.map((w) => {
@@ -101,6 +105,7 @@ export function renderResults(tt: Timetable, r: HashRoute): HTMLElement {
   }
 
   list = [...list].sort((x, y) => x.arrives - y.arrives || x.transfers - y.transfers);
+  track(list.length === 0 ? 'no_trip' : 'trip_planned');
   if (list.length === 0) {
     const covered = isDayCovered(tt, localParts(departAt).dayNum);
     return h('div', null, head, h('section', { class: 'card' },

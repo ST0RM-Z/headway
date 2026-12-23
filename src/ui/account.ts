@@ -1,0 +1,181 @@
+import { REPORTS_KEY, SERVICES } from '../config.ts';
+import { clear, h } from './dom.ts';
+import { icon, type IconName } from './icons.ts';
+
+/**
+ * Rider accounts. Sign-in is Google only, handled by Supabase Auth (we never see a password).
+ * The profile is a username plus an icon or a small photo. Nothing about where a rider is lives here.
+ */
+const KEY = 'headway.acct';
+const BASE = SERVICES.reports.url;
+type Sess = { access: string; refresh: string; expires: number; uid: string; email: string };
+export type Profile = { user_id: string; username: string; avatar: string; photo_url: string | null };
+
+export const AVATARS: { id: IconName; label: string; bg: string }[] = [
+  { id: 'bus', label: 'Bus', bg: '#8f3b30' },
+  { id: 'brts', label: 'BRTS', bg: '#2f7a4f' },
+  { id: 'metro', label: 'Metro', bg: '#2a5db0' },
+  { id: 'walk', label: 'Walker', bg: '#b0702a' },
+  { id: 'nearby', label: 'Pin', bg: '#6a3fa0' },
+  { id: 'go', label: 'Route', bg: '#1f6f78' },
+];
+
+const claims = (token: string): { sub?: string; email?: string } => {
+  try { return JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: string; email?: string }; } catch { return {}; }
+};
+
+function read(): Sess | null { try { return JSON.parse(localStorage.getItem(KEY) ?? '') as Sess; } catch { return null; } }
+function write(s: Sess | null): void { try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch { /* private mode */ } }
+export const signedIn = (): boolean => read() !== null;
+
+/** Coming back from Google: the session is in the page address and ?next=account is in the query. */
+export function captureAccountSession(): boolean {
+  if (!/[?&]next=account/.test(location.search) || !/[#&]access_token=/.test(location.hash)) return false;
+  const p = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
+  const access = p.get('access_token') ?? '', refresh = p.get('refresh_token') ?? '';
+  if (access) {
+    const c = claims(access);
+    write({ access, refresh, expires: Date.now() + Number(p.get('expires_in') ?? 3600) * 1000, uid: c.sub ?? '', email: c.email ?? '' });
+  }
+  history.replaceState(null, '', `${location.pathname}#/account`);
+  return true;
+}
+
+export function signInWithGoogle(): void {
+  location.href = `${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(`${location.origin}/?next=account`)}`;
+}
+
+/** A token that is good for at least a minute, refreshed when needed; null means sign in again. */
+export async function token(): Promise<Sess | null> {
+  const s = read();
+  if (!s) return null;
+  if (s.expires - Date.now() > 60_000) return s;
+  try {
+    const r = await fetch(`${BASE}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: REPORTS_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.refresh }) });
+    if (!r.ok) { if (r.status >= 400 && r.status < 500) write(null); return r.status >= 500 ? s : null; }
+    const j = await r.json() as { access_token: string; refresh_token: string; expires_in: number };
+    const n = { ...s, access: j.access_token, refresh: j.refresh_token, expires: Date.now() + j.expires_in * 1000 };
+    write(n);
+    return n;
+  } catch { return s.expires > Date.now() ? s : null; }
+}
+
+export async function signOut(): Promise<void> {
+  const s = read();
+  write(null);
+  if (s) try { await fetch(`${BASE}/auth/v1/logout`, { method: 'POST', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}` } }); } catch { /* already signed out here */ }
+}
+
+const rest = (path: string, s: Sess, init: RequestInit = {}): Promise<Response> =>
+  fetch(`${BASE}${path}`, { ...init, headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}`, 'Content-Type': 'application/json', ...(init.headers as Record<string, string> | undefined) } });
+
+export async function loadProfile(s: Sess): Promise<Profile | null> {
+  const r = await rest(`/rest/v1/profiles?user_id=eq.${s.uid}&select=user_id,username,avatar,photo_url`, s);
+  if (!r.ok) throw new Error('load');
+  return ((await r.json()) as Profile[])[0] ?? null;
+}
+
+export const USERNAME = /^[A-Za-z0-9_.]{3,20}$/;
+
+/** Create or update. Returns 'taken' when someone else already has that username. */
+export async function saveProfile(s: Sess, username: string, avatar: string, photoUrl: string | null): Promise<'ok' | 'taken' | 'error'> {
+  const r = await rest('/rest/v1/profiles?on_conflict=user_id', s, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: s.uid, username, avatar, photo_url: photoUrl }) });
+  if (r.ok) return 'ok';
+  const body = await r.text();
+  return r.status === 409 || body.includes('23505') ? 'taken' : 'error';
+}
+
+/** Shrink to a 160 px square JPEG on the phone first, so a photo never costs more than a few KB. */
+export async function shrinkPhoto(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height), c = document.createElement('canvas');
+  c.width = c.height = 160;
+  c.getContext('2d')!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 160, 160);
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('photo'))), 'image/jpeg', 0.85));
+}
+
+export async function uploadPhoto(s: Sess, blob: Blob): Promise<string | null> {
+  const path = `${s.uid}/avatar.jpg`;
+  const r = await fetch(`${BASE}/storage/v1/object/avatars/${path}`, { method: 'POST', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob });
+  return r.ok ? `${BASE}/storage/v1/object/public/avatars/${path}?v=${Date.now()}` : null;
+}
+
+export async function deleteProfile(s: Sess): Promise<boolean> {
+  try { await fetch(`${BASE}/storage/v1/object/avatars/${s.uid}/avatar.jpg`, { method: 'DELETE', headers: { apikey: REPORTS_KEY, Authorization: `Bearer ${s.access}` } }); } catch { /* no photo */ }
+  const r = await rest(`/rest/v1/profiles?user_id=eq.${s.uid}`, s, { method: 'DELETE' });
+  return r.ok;
+}
+
+export function avatarEl(p: Pick<Profile, 'avatar' | 'photo_url'> | null, size = 56): HTMLElement {
+  const a = AVATARS.find((x) => x.id === p?.avatar) ?? AVATARS[0]!;
+  if (p?.avatar === 'photo' && p.photo_url) return h('img', { class: 'avatar', src: p.photo_url, alt: '', width: String(size), height: String(size), style: `width:${size}px;height:${size}px` });
+  const el = h('span', { class: 'avatar', style: `width:${size}px;height:${size}px;background:${a.bg}` }, icon(a.id, Math.round(size * 0.5)));
+  return el;
+}
+
+export function renderAccount(): HTMLElement {
+  const root = h('div', { class: 'account' });
+  let justSaved = false;
+  const view = (...n: Node[]): void => { clear(root); n.forEach((x) => root.appendChild(x)); };
+
+  const signedOutView = (note?: string): void => view(
+    h('section', { class: 'card' },
+      h('h2', null, 'Your Headway account'),
+      h('p', { class: 'hint' }, 'Pick a username and a picture so other riders see you, not your email. Riding and planning trips always work without an account.'),
+      note ? h('p', { class: 'error-text', role: 'alert' }, note) : null,
+      h('button', { class: 'btn go', type: 'button', on: { click: signInWithGoogle } }, 'Continue with Google'),
+      h('p', { class: 'hint' }, 'We use Google only to confirm who you are. We never see your Google password, and we do not post anything.')));
+
+  const profileView = (s: Sess, existing: Profile | null): void => {
+    let avatar = existing?.avatar ?? 'bus', photoUrl = existing?.photo_url ?? null, newPhoto: Blob | null = null;
+    const name = h('input', { type: 'text', value: existing?.username ?? '', maxLength: 20, autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Username', placeholder: 'username' });
+    const msg = h('p', { class: justSaved ? 'hint' : 'error-text', role: 'alert' }, justSaved ? 'Saved.' : '');
+    justSaved = false;
+    const preview = h('div', { class: 'avpreview' });
+    const picks = h('div', { class: 'avpicks', role: 'radiogroup', 'aria-label': 'Picture' });
+    const paint = (): void => {
+      clear(preview); preview.appendChild(avatarEl({ avatar, photo_url: newPhoto ? URL.createObjectURL(newPhoto) : photoUrl }, 72));
+      clear(picks);
+      for (const a of AVATARS) picks.appendChild(h('button', { type: 'button', class: `avbtn${avatar === a.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(avatar === a.id), 'aria-label': a.label, on: { click: () => { avatar = a.id; paint(); } } }, avatarEl({ avatar: a.id, photo_url: null }, 44)));
+    };
+    const file = h('input', { type: 'file', accept: 'image/*', class: 'sr', 'aria-label': 'Choose a photo', on: { change: () => {
+      const f = file.files?.[0]; if (!f) return;
+      void shrinkPhoto(f).then((b) => { newPhoto = b; avatar = 'photo'; paint(); }).catch(() => { msg.textContent = 'Could not read that photo.'; });
+    } } });
+    const save = h('button', { class: 'btn go', type: 'button' }, 'Save');
+    save.addEventListener('click', () => void (async () => {
+      const u = name.value.trim();
+      if (!USERNAME.test(u)) { msg.textContent = 'Use 3 to 20 letters, numbers, dots or underscores.'; return; }
+      msg.textContent = ''; save.disabled = true;
+      const live = await token();
+      if (!live) { signedOutView('Your sign-in expired. Please sign in again.'); return; }
+      if (newPhoto) { const url = await uploadPhoto(live, newPhoto); if (url) { photoUrl = url; newPhoto = null; } else { msg.textContent = 'Could not upload the photo. Try a smaller one.'; save.disabled = false; return; } }
+      const res = await saveProfile(live, u, avatar === 'photo' && !photoUrl ? 'bus' : avatar, photoUrl);
+      save.disabled = false;
+      if (res === 'taken') msg.textContent = 'That username is taken. Try another.';
+      else if (res === 'error') msg.textContent = 'Could not save. Check your connection and try again.';
+      else { justSaved = true; profileView(live, { user_id: live.uid, username: u, avatar: avatar === 'photo' && !photoUrl ? 'bus' : avatar, photo_url: photoUrl }); }
+    })());
+    paint();
+    view(
+      h('section', { class: 'card' },
+        h('h2', null, existing ? 'Your profile' : 'Set up your profile'),
+        h('p', { class: 'hint' }, s.email),
+        preview, picks,
+        h('label', { class: 'btn ghost photo' }, 'Use my own photo', file),
+        h('label', { class: 'fld' }, 'Username', name),
+        msg, save),
+      h('section', { class: 'card' },
+        h('button', { class: 'btn ghost', type: 'button', on: { click: () => void signOut().then(() => signedOutView()) } }, 'Sign out'),
+        existing ? h('button', { class: 'btn ghost danger', type: 'button', on: { click: () => { if (confirm('Delete your username and photo? You can set up again any time.')) void token().then((t) => t && deleteProfile(t)).then(() => void load()); } } }, 'Delete my profile') : null));
+  };
+
+  const load = async (): Promise<void> => {
+    const s = await token();
+    if (!s) { signedOutView(); return; }
+    view(h('p', { class: 'boot' }, 'Loading…'));
+    try { profileView(s, await loadProfile(s)); } catch { view(h('section', { class: 'card error' }, h('p', null, 'Could not load your profile. Check your connection.'), h('button', { class: 'btn', type: 'button', on: { click: () => void load() } }, 'Try again'))); }
+  };
+  void load();
+  return root;
+}
