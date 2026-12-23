@@ -276,3 +276,23 @@ a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .bar .bv { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .admin .stats, .adminbody > .stats { padding: 0 12px; }
 .admin .card .plain { padding-left: 18px; }
+
+/* Timeline: a line runs through the stop dots, coloured for the part you ride */
+.stoplist { position: relative; }
+.stoprow { position: relative; }
+.stoprow + .stoprow { border-top: 0; }
+.stoprow::before { content: ''; position: absolute; left: 9px; top: 0; bottom: 0; width: 3px; background: var(--line); }
+.stoprow:first-child::before { top: 50%; }
+.stoprow:last-child::before { bottom: 50%; }
+.stoprow.ontrip::before { background: var(--brand); }
+.stoprow.ontrip:first-child::before { top: 50%; }
+.stoprow.ontrip:last-child::before { bottom: 50%; }
+.stoprow .dot { position: relative; z-index: 1; width: 16px; height: 16px; box-sizing: border-box; }
+.stoprow.here .dot, .stoprow.now .dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 20%, transparent); }
+.stoprow.dest .dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 35%, transparent); }
+
+.dropalert { background: var(--signal); color: #1a1a1a; text-align: center; animation: dropnudge 1.4s ease-in-out infinite; }
+.dropalert strong { font-size: 1.25rem; }
+.dropalert p { margin: 4px 0 0; font-weight: 600; }
+@keyframes dropnudge { 50% { transform: scale(1.02); } }
+@media (prefers-reduced-motion: reduce) { .dropalert { animation: none; } }

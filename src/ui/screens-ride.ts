@@ -60,9 +60,9 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const toId = r.q.get('to') ?? undefined;
   const rows = Array.from(p.stops, (si, i) => ({ si, i })).filter((x) => x.i >= t.pos).map(({ si, i }) => {
     const s = tt.stops[si]!;
-    const here = i === t.pos, dest = i === t.toPos;
+    const here = i === t.pos, dest = i === t.toPos, ontrip = t.toPos > 0 ? i < t.toPos : false;
     const next = lineHref(routeId, t.pattern, boardStop.id, dest ? undefined : s.id);
-    return h('li', { class: `stoprow${here ? ' here' : ''}${dest ? ' dest' : ''}` },
+    return h('li', { class: `stoprow${here ? ' here' : ''}${dest ? ' dest' : ''}${ontrip ? ' ontrip' : ''}` },
       h('a', { href: here ? stopHref(s.id) : next },
         h('span', { class: 'dot', 'aria-hidden': 'true' }),
         h('span', { class: 'nm' }, s.name, here ? h('small', null, 'You board here') : dest ? h('small', null, 'You get off here') : null),
@@ -104,6 +104,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const boardStop = tt.stops[fixed.board]!;
   const body = h('div', { class: 'ridebody' });
   let feedbackState: 'idle' | 'shown' | 'done' = 'idle';
+  let nudged = false;
   const slot = h('div', { class: 'feedslot' });
   const draw = () => {
     const now = nowEpoch();
@@ -134,6 +135,11 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     body.appendChild(h('section', { class: 'card ridehead' }, h('div', { class: 'row' }, badge(tt, p.route), h('strong', null, p.headsign || tt.stops[p.stops[n - 1]!]!.name)), h('h2', null, headline), h('p', { class: 'hint' }, sub)));
     if (dest > 0 && !arrived) {
       const left = dest - Math.max(cur, fixed.pos);
+      if (departed && left === 1) {
+        // One stop to go: say it loudly, and buzz once if the phone can.
+        body.appendChild(h('section', { class: 'card dropalert', role: 'alert' }, h('strong', null, 'Get ready to get off'), h('p', null, `Next stop is ${tt.stops[p.stops[dest]!]!.name}. Move towards the door.`)));
+        if (!nudged) { nudged = true; try { navigator.vibrate?.([300, 150, 300, 150, 600]); } catch { /* not supported */ } }
+      }
       body.appendChild(h('section', { class: 'card getoff' }, h('strong', null, `Get off at ${tt.stops[p.stops[dest]!]!.name}`), h('p', null, `${left} stop${left === 1 ? '' : 's'} to go, about ${minutes((times[dest] as number) - now)} min (${clockOf(times[dest] as number)})`)));
     }
     const end = dest > 0 ? dest : n - 1;
@@ -141,7 +147,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     for (let i = fixed.pos; i <= end; i++) {
       const passed = departed && i < cur;
       const isNow = departed && i === cur && !arrived && !finished;
-      rows.push(h('li', { class: `stoprow${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}` },
+      rows.push(h('li', { class: `stoprow${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}${i < end ? ' ontrip' : ''}` },
         h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'nm' }, tt.stops[p.stops[i]!]!.name, isNow ? h('small', null, 'Bus should be here') : null), h('span', { class: 'tm' }, clockOf(times[i] as number))));
     }
     body.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));

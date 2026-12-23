@@ -21,6 +21,8 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   const go = () => {
     const from = from_.get(), to = to_.get();
     if (!from || !to) { error.textContent = !from ? 'Pick where you are starting from.' : 'Pick where you are going.'; return; }
+    const A = placeLatLon(tt, from), B = placeLatLon(tt, to);
+    if (A && B && Math.hypot((A.lat - B.lat) * 111000, (A.lon - B.lon) * 102000) < 150) { error.textContent = 'Start and destination are the same place. Pick a different destination.'; return; }
     let at = 'now';
     if (mode.value === 'at') {
       const sec = parseClock(time.value);

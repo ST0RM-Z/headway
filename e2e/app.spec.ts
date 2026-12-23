@@ -120,3 +120,18 @@ test('usage events are sent anonymously and never include a stop search that fou
   expect(sent[0]).toContain('"name":"app_open"');
   expect(sent[0]).not.toContain('"q"');
 });
+
+test('one stop before the get-off stop, the ride screen says get ready', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await page.locator('.stoprow:not(.here) a').last().click();
+  await page.locator('a.btn.go').click();
+  await expect(page.locator('.dropalert')).toHaveCount(0);
+  await page.clock.fastForward('00:21:00');
+  await expect(page.locator('.dropalert')).toBeVisible();
+});
