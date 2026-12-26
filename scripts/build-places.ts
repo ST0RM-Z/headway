@@ -1,10 +1,12 @@
-// Builds public/places.json: named places in the Ahmedabad area (societies, malls, hospitals, colleges,
+// Builds public/places.json: named places in the city's area (societies, malls, hospitals, colleges,
 // areas, stations...) from OpenStreetMap, so place search works offline and without a third-party geocoder.
 // Runs at deploy time (Vercel can reach Overpass). Never fails the build: no file means the app falls back to
 // online search. Data (c) OpenStreetMap contributors, ODbL; the app shows the attribution.
+import { loadCity } from '../cities/index.ts';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
-const BBOX = '22.85,72.3,23.35,72.85';
+const { bounds } = loadCity(process.env.CITY).city;
+const BBOX = [bounds.s, bounds.w, bounds.n, bounds.e].join(',');
 const Q = `[out:json][timeout:180];(
 nwr["name"]["place"~"^(suburb|neighbourhood|quarter|village|town|locality|hamlet|city_block)$"](${BBOX});
 nwr["name"]["amenity"~"^(hospital|clinic|school|college|university|bank|restaurant|cafe|cinema|place_of_worship|bus_station|marketplace|police|library|theatre|fuel|pharmacy|townhall|fast_food|post_office)$"](${BBOX});

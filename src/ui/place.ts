@@ -1,3 +1,4 @@
+import { CITY } from '@city';
 import { icon } from './icons.ts';
 import type { LatLon, Timetable } from '../core/types.ts';
 import { searchStopIndices } from '../core/index.ts';
@@ -138,7 +139,7 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
       clear(placeBox);
       extra.forEach(addOpt);
       placeBox.appendChild(optsEl);
-      placeBox.appendChild(h('p', { class: 'hint' }, extra.length ? 'Not the one? Try the area name, or use Choose on map.' : 'Nothing found. Try the area or road name (for example “South Bopal”), or use Choose on map.'));
+      placeBox.appendChild(h('p', { class: 'hint' }, extra.length ? 'Not the one? Try the area name, or use Choose on map.' : `Nothing found. Try the area or road name (for example “${CITY.exampleArea}”), or use Choose on map.`));
     };
     const renderMore = (): void => {
       clear(moreEl);

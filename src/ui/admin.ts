@@ -1,3 +1,4 @@
+import { CITY } from '@city';
 import { REPORTS_KEY, SERVICES } from '../config.ts';
 import { gapsCsv, groupMisses, type Gap } from '../core/gaps.ts';
 import type { Timetable } from '../core/types.ts';
@@ -88,7 +89,7 @@ function missing(gaps: Gap[]): HTMLElement {
     h('a', { href: url, download: `headway-missing-places-${todayIst()}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const osm = (q: string): HTMLElement => h('a', { href: `https://www.openstreetmap.org/search?query=${encodeURIComponent(`${q} Ahmedabad`)}`, target: '_blank', rel: 'noopener noreferrer' }, q);
+  const osm = (q: string): HTMLElement => h('a', { href: `https://www.openstreetmap.org/search?query=${encodeURIComponent(`${q} ${CITY.name}`)}`, target: '_blank', rel: 'noopener noreferrer' }, q);
   return h('div', null,
     h('div', { class: 'tablewrap' }, h('table', null,
       h('thead', null, h('tr', null, ['Search', 'Times', 'Area', 'Home?'].map((t) => h('th', null, t)))),

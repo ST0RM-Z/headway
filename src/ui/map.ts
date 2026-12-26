@@ -1,3 +1,4 @@
+import { CITY } from '@city';
 import type { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Itinerary, LatLon, Timetable } from '../core/types.ts';
@@ -7,7 +8,7 @@ import { startEffects } from './map-effects.ts';
 import { fetchWeather, SKY_LABEL } from './weather.ts';
 
 /** Free vector tiles from OpenFreeMap (no key, usable in production). Attribution is shown on the map. Day and night use two styles of the same data. */
-export const AHMEDABAD: LatLon = { lat: 23.0225, lon: 72.5714 };
+export const CITY_CENTRE: LatLon = CITY.centre;
 
 export type MapView = {
   map: MLMap;
@@ -21,7 +22,7 @@ export type MapView = {
 const EMPTY = { type: 'FeatureCollection', features: [] } as const;
 
 /** Creates a map in `el`, or resolves null when it cannot (no WebGL, offline first load, library failed). */
-export async function createMap(el: HTMLElement, center: LatLon = AHMEDABAD, zoom = 12, interactive = true, effects = false): Promise<MapView | null> {
+export async function createMap(el: HTMLElement, center: LatLon = CITY_CENTRE, zoom = 12, interactive = true, effects = false): Promise<MapView | null> {
   try {
     const dark = !isDaylight(Date.now(), center.lat, center.lon);
     const canvas = document.createElement('canvas');

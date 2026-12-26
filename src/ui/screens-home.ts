@@ -8,7 +8,7 @@ import { encodePlace, lastKnownFix, locate } from './place.ts';
 import { searchPlaces, type Found } from './geocode.ts';
 import { searchBuiltIn } from './places-index.ts';
 import { getSaved } from './saved.ts';
-import { AHMEDABAD, addStops, createMap, fit, type MapView } from './map.ts';
+import { CITY_CENTRE, addStops, createMap, fit, type MapView } from './map.ts';
 import { scheduleNote } from './banner.ts';
 import { lineHref } from './screens-ride.ts';
 
@@ -132,7 +132,7 @@ export function renderHome(tt: Timetable): HTMLElement {
   };
   const fab = h('button', { class: 'fab', type: 'button', 'aria-label': 'Show my location', on: { click: () => void where() } }, icon('locate', 26));
   const wrap = h('div', { class: 'mapwrap' }, mapEl, fab, status);
-  void createMap(mapEl, fix ?? AHMEDABAD, fix ? 15 : 12, true, true).then((v) => {
+  void createMap(mapEl, fix ?? CITY_CENTRE, fix ? 15 : 12, true, true).then((v) => {
     if (!v) { wrap.classList.add('nomap'); return; }
     if (left) { v.destroy(); return; }
     view = v;

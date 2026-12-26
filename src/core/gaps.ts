@@ -1,23 +1,17 @@
+import { CITY } from '@city';
 import { fold, normalize, withinOne } from './search.ts';
 
 /** Turns the raw "searches that found nothing" list into a to-add list for OpenStreetMap. */
 export type Miss = { q: string; n: number; visits: number };
 export type Gap = { q: string; variants: string[]; n: number; area: string | null; home: boolean };
 
-/** Localities recognised inside a search. Events carry no location, so the typed words are all there is. */
-const AREAS = [
-  'South Bopal', 'Bopal', 'Ambli', 'Shela', 'Shilaj', 'Satellite', 'Jodhpur', 'Prahlad Nagar', 'Vejalpur', 'Makarba', 'Sarkhej', 'Juhapura',
-  'Bodakdev', 'Thaltej', 'Vastrapur', 'Memnagar', 'Gurukul', 'Ghatlodia', 'Sola', 'Science City', 'Gota', 'Jagatpur', 'Vaishno Devi', 'Chandlodia',
-  'Ranip', 'Chandkheda', 'Motera', 'Sabarmati', 'Naranpura', 'Navrangpura', 'Usmanpura', 'Ambawadi', 'Ellisbridge', 'Paldi', 'Vasna', 'Shahibaug',
-  'Asarwa', 'Bapunagar', 'Naroda', 'Nikol', 'Odhav', 'Vastral', 'Ramol', 'Gomtipur', 'Khokhra', 'Maninagar', 'Isanpur', 'Vatva', 'Narol', 'Lambha',
-];
-
 const HOME = /\b(society|soc|residency|residences?|apartments?|appartments?|apts?|flats?|bungalows?|tenements?|duplex|enclave|heights|villas?|homes?|row house)\b|સોસાયટી|फ्लैट|सोसायटी/i;
 /** "B-204", "A 12", "flat no 7", "12/3" at the start: a house number is personal and useless for the map. */
 const HOUSE_NO = /^\s*(?:(?:flat|house|block|plot)\s*(?:no\.?)?\s*)?(?:[a-z]\s*[-/]?\s*\d+|\d+(?:\s*[-/]\s*[a-z0-9]+)?)[\s,.-]+(?=\S)/i;
 
 const key = (s: string): string => fold(normalize(s));
-const AREA_KEYS = AREAS.map((name) => ({ name, k: ` ${key(name)} ` }));
+/** Events carry no location, so the typed words are all there is. */
+const AREA_KEYS = CITY.localities.map((name) => ({ name, k: ` ${key(name)} ` }));
 
 export const tidy = (q: string): string => q.replace(HOUSE_NO, '').replace(/\s+/g, ' ').trim();
 export const areaOf = (q: string): string | null => AREA_KEYS.find((a) => ` ${key(q)} `.includes(a.k))?.name ?? null;

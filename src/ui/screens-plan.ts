@@ -11,7 +11,7 @@ import { signedIn, token } from './account.ts';
 import { locationAsked } from './location-ask.ts';
 import { KINDS, listSavedPlaces } from './saved-places.ts';
 import { routePreview } from './preview.ts';
-import { AHMEDABAD, createMap, drawItinerary } from './map.ts';
+import { CITY_CENTRE, createMap, drawItinerary } from './map.ts';
 import { onLeave } from './lifecycle.ts';
 
 const WALKS = [400, 800, 1500, 2000] as const;
@@ -154,7 +154,7 @@ function tripMap(tt: Timetable, it: Itinerary): { box: HTMLElement; mount: () =>
     started = true;
     let left = false;
     onLeave(() => { left = true; });
-    void createMap(box, AHMEDABAD, 12).then((v) => {
+    void createMap(box, CITY_CENTRE, 12).then((v) => {
       if (left) { v?.destroy(); return; }
       if (!v) { box.replaceWith(routePreview(tt, it, (r) => routeColor(tt, r))); return; }
       onLeave(v.destroy);

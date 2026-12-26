@@ -1,5 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
+import { fileURLToPath } from 'node:url';
+import { loadCity } from './cities/index.ts';
 import { envLabel, resolveAppEnv } from './scripts/app-env.ts';
 
 // Set BASE when deploying under a sub-path (e.g. GitHub Pages: BASE=/headway/).
@@ -13,11 +15,17 @@ const appEnv = resolveAppEnv({
   serving: command === 'serve',
 });
 const tag = envLabel(appEnv);
+const { city } = loadCity(process.env.CITY);
 return {
   base,
+  resolve: { alias: { '@city': fileURLToPath(new URL(`./cities/${city.id}/city.ts`, import.meta.url)) } },
   define: { __APP_ENV__: JSON.stringify(appEnv) },
   build: { target: 'es2022', sourcemap: true },
   plugins: [
+    {
+      name: 'headway-city-html',
+      transformIndexHtml: { order: 'pre', handler: (html: string) => html.replace('%CITY_TITLE%', city.title).replace('%CITY_DESCRIPTION%', city.description) },
+    },
     {
       // Lets a pipeline (and anyone) check which build is live on an environment.
       name: 'headway-version',
@@ -34,9 +42,9 @@ return {
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'icons/*.svg', 'favicon.svg'],
       manifest: {
-        name: `Headway: Ahmedabad bus planner${tag ? ` (${tag})` : ''}`,
+        name: `${city.title}${tag ? ` (${tag})` : ''}`,
         short_name: tag ? `Headway ${tag}` : 'Headway',
-        description: 'Offline bus trip planner for Ahmedabad (AMTS and BRTS). Scheduled times, not live.',
+        description: city.description,
         lang: 'en-IN',
         start_url: base,
         scope: base,

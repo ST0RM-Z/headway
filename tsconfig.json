@@ -10,8 +10,9 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "paths": { "@city": ["./cities/ahmedabad/city.ts"] },
     "isolatedModules": true,
     "types": ["node", "vite/client", "vite-plugin-pwa/client"]
   },
-  "include": ["src", "scripts", "test", "vite.config.ts"]
+  "include": ["src", "scripts", "test", "cities", "vite.config.ts"]
 }
