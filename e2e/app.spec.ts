@@ -126,7 +126,7 @@ test('owner dashboard: sign-in screen, then rider answers and usage', async ({ p
   expect(page.url()).not.toContain('code=');
   await page.getByRole('button', { name: 'Usage' }).click();
   await expect(page.getByText('Searches that found nothing').first()).toBeVisible();
-  await expect(page.getByText('south bopal')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'south bopal' })).toBeVisible();
 });
 
 test('owner dashboard refuses someone who is not the owner', async ({ page }) => {
