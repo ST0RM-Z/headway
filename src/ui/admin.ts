@@ -1,4 +1,5 @@
 import { REPORTS_KEY, SERVICES } from '../config.ts';
+import { gapsCsv, groupMisses, type Gap } from '../core/gaps.ts';
 import type { Timetable } from '../core/types.ts';
 import { signInWithGoogle, token as accountToken } from './account.ts';
 import { startFlow } from './pkce.ts';
@@ -80,6 +81,21 @@ const todayIst = (): string => new Date(Date.now() + 5.5 * 3600e3).toISOString()
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dash = (n: number | null | undefined): string => (n == null ? '·' : String(n));
 
+/** Grouped misses, with a check on OpenStreetMap and a CSV to work through. */
+function missing(gaps: Gap[]): HTMLElement {
+  const csv = (): void => {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + gapsCsv(gaps)], { type: 'text/csv' }));
+    h('a', { href: url, download: `headway-missing-places-${todayIst()}.csv` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const osm = (q: string): HTMLElement => h('a', { href: `https://www.openstreetmap.org/search?query=${encodeURIComponent(`${q} Ahmedabad`)}`, target: '_blank', rel: 'noopener noreferrer' }, q);
+  return h('div', null,
+    h('div', { class: 'tablewrap' }, h('table', null,
+      h('thead', null, h('tr', null, ['Search', 'Times', 'Area', 'Home?'].map((t) => h('th', null, t)))),
+      h('tbody', null, gaps.map((g) => h('tr', null, h('td', null, osm(g.q)), h('td', null, String(g.n)), h('td', null, g.area ?? '·'), h('td', null, g.home ? 'yes' : '·')))))),
+    h('button', { class: 'btn ghost', type: 'button', on: { click: csv } }, 'Download CSV'));
+}
+
 export function renderAdmin(tt: Timetable): HTMLElement {
   const root = h('div', { class: 'admin' });
   let tab: 'riders' | 'usage' | 'buses' = 'riders';
@@ -145,8 +161,8 @@ export function renderAdmin(tt: Timetable): HTMLElement {
           fill(
             h('div', { class: 'stats' }, stat(a.visits, 'visits'), stat(c.search_empty ?? 0, 'searches found nothing'), stat(planned ? `${Math.round((a.trips.found / planned) * 100)}%` : '·', 'trips found a plan'), stat(c.ride_go ?? 0, 'journeys started')),
             h('section', { class: 'card' }, h('h3', null, 'Searches that found nothing'),
-              a.empty_searches.length === 0 ? h('p', { class: 'hint' }, 'None yet.') : table(['Search', 'Times', 'Visits'], a.empty_searches.map((e) => [e.q, String(e.n), String(e.visits)])),
-              h('p', { class: 'hint' }, 'Places people looked for that are not in the app yet. Add the common ones to OpenStreetMap.')),
+              a.empty_searches.length === 0 ? h('p', { class: 'hint' }, 'None yet.') : missing(groupMisses(a.empty_searches)),
+              h('p', { class: 'hint' }, 'Half-typed and misspelt searches are merged, and house numbers hidden. Area is read from the typed words. Tap a name to check OpenStreetMap, then add it there if it is missing.')),
             a.by_day.length ? h('section', { class: 'card' }, h('h3', null, 'Visits per day'), bars(a.by_day.map((d) => ({ label: shortDay(d.day), value: d.visits })))) : null,
             h('section', { class: 'card' }, h('h3', null, 'Actions'), h('ul', { class: 'plain' }, [['Lines opened', c.line_open], ['Journeys started', c.ride_go], ['Trips planned', c.trip_planned], ['Trips with no plan', c.no_trip]].map(([l, n]) => h('li', null, `${l}: ${n ?? 0}`)))));
         }
