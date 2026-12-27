@@ -170,8 +170,8 @@ test('one stop before the get-off stop, the ride screen says get ready', async (
   const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
   await ctx.route('**/*.supabase.co/**', fakeBackend);
   const page = await ctx.newPage();
-  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-  await page.clock.install({ time: new Date(`${today}T10:00:00+05:30`) });
+  // A fixed Wednesday: the weekend timetable differs, so using today's date made this test fail on Saturdays and Sundays.
+  await page.clock.install({ time: new Date('2026-12-23T10:00:00+05:30') });
   await page.goto('/');
   await page.locator('a.dep').first().click();
   await page.locator('.stoprow:not(.here) a').last().click();
