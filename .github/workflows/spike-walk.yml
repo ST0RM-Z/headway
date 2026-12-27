@@ -11,6 +11,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with: { ref: '${{ github.ref }}' }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - run: node --experimental-strip-types --max-old-space-size=6000 spike/walk-routing.mjs
