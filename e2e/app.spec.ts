@@ -719,3 +719,33 @@ test('a rider is asked once per ride, and others see how full it is', async ({ b
   await expect(page.getByText("How's your ride?")).toHaveCount(0);
   await ctx.close();
 });
+
+test('the ride map shows the same stops as the list, stays in place, and follows a tapped stop', async ({ browser }) => {
+  // Service workers off, so the stand-in map style below is what the map really gets.
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'], serviceWorkers: 'block' });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  await ctx.route('**/tiles.openfreemap.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#222' } }] }) }));
+  const page = await ctx.newPage();
+  await page.clock.install({ time: new Date('2026-12-23T10:00:00+05:30') });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await page.locator('.stoprow:not(.here) a').first().click();
+  await page.locator('a.btn.go').click();
+  const map = page.locator('.ridemap');
+  await expect(map.locator('canvas')).toBeVisible();
+  const listed = await page.locator('.ridebody .stoprow').count();
+  await expect(map).toHaveAttribute('data-stops', String(listed));
+  // Redrawing the screen must not take the map out of the page: that cuts off a drag or pinch.
+  await page.evaluate(() => {
+    const w = window as unknown as { removed: number };
+    w.removed = 0;
+    new MutationObserver((all) => { for (const m of all) for (const n of m.removedNodes) if (n instanceof Element && (n.matches('.ridemap') || n.querySelector('.ridemap'))) w.removed++; }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.clock.runFor(31_000);
+  expect(await page.evaluate(() => (window as unknown as { removed: number }).removed)).toBe(0);
+  await expect(map.getByRole('button', { name: 'Zoom in' })).toBeVisible();
+  const last = page.locator('.ridebody .stoprow').last();
+  await last.click();
+  await expect(map).toHaveAttribute('data-focus', (await last.locator('.nm').innerText()).split('\n')[0]!);
+  await ctx.close();
+});

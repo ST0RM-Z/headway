@@ -169,19 +169,39 @@ function brightenNight(map: MLMap): void {
   for (const id of ['place_other', 'place_suburb', 'place_village', 'place_town', 'place_city', 'place_city_large']) set(id, 'text-color', '#b6c0bb');
 }
 
-/** The line a ride follows, with a hollow dot for where the schedule puts the bus and a solid one for rider-reported position. */
-export function drawRide(view: MapView, pts: LatLon[], color: string): { setScheduled: (at: LatLon | null) => void; setLive: (at: LatLon | null) => void } {
+/** The rider's part of a line, stop for stop as listed, with a hollow dot for where the schedule puts the bus and a solid one for rider-reported position. */
+export function drawRide(view: MapView, route: LatLon[], stops: (LatLon & { name: string })[], color: string): { setScheduled: (at: LatLon | null) => void; setLive: (at: LatLon | null) => void } {
   const { map } = view;
-  const line = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } };
-  map.addSource('ride-route', { type: 'geojson', data: line as never });
+  const lineOf = (pts: LatLon[]) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map((p) => [p.lon, p.lat]) } });
+  // The whole line stays faintly visible, so a bus still on its way to you is not drawn in empty space.
+  map.addSource('ride-rest', { type: 'geojson', data: lineOf(route) as never });
+  map.addLayer({ id: 'ride-rest', type: 'line', source: 'ride-rest', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 3, 'line-opacity': 0.3 } });
+  map.addSource('ride-route', { type: 'geojson', data: lineOf(stops) as never });
   map.addLayer({ id: 'ride-casing', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#0d1411' : '#fff', 'line-width': 8 } });
   map.addLayer({ id: 'ride-line', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
-  map.addSource('ride-stops', { type: 'geojson', data: { type: 'FeatureCollection', features: pts.map((q) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } })) } as never });
+  map.addSource('ride-stops', { type: 'geojson', data: { type: 'FeatureCollection', features: stops.map((q) => ({ type: 'Feature', properties: { name: q.name }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } })) } as never });
   map.addLayer({ id: 'ride-stops', type: 'circle', source: 'ride-stops', paint: { 'circle-radius': 4, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 2 } });
+  map.addLayer({
+    id: 'ride-names', type: 'symbol', source: 'ride-stops',
+    layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-optional': true, 'text-font': ['Noto Sans Bold'] },
+    paint: { 'text-color': view.dark ? '#d3e2da' : '#33443c', 'text-halo-color': view.dark ? '#0d1411' : '#fff', 'text-halo-width': 1.5 },
+  });
+  void import('maplibre-gl').then((ml) => { try { map.addControl(new ml.NavigationControl({ showCompass: false }), 'top-right'); } catch { /* map already closed */ } });
   for (const id of ['ride-sched', 'ride-live']) map.addSource(id, { type: 'geojson', data: EMPTY as never });
   map.addLayer({ id: 'ride-sched', type: 'circle', source: 'ride-sched', paint: { 'circle-radius': 8, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'ride-live', type: 'circle', source: 'ride-live', paint: { 'circle-radius': 10, 'circle-color': '#e8710a', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   const set = (id: string) => (at: LatLon | null): void => { void (map.getSource(id) as GeoJSONSource | undefined)?.setData((at ? { type: 'Point', coordinates: [at.lon, at.lat] } : EMPTY) as never); };
-  fit(view, pts, 28);
-  return { setScheduled: set('ride-sched'), setLive: set('ride-live') };
+  fit(view, stops, 36);
+  // A bus still on its way can be outside your part of the line: widen the view once to include it,
+  // unless the rider has already moved the map.
+  let moved = false;
+  map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) moved = true; });
+  const live = set('ride-live');
+  return {
+    setScheduled: set('ride-sched'),
+    setLive: (at) => {
+      live(at);
+      if (at && !moved && !map.getBounds().contains([at.lon, at.lat])) { moved = true; fit(view, [...stops, at], 36); }
+    },
+  };
 }
