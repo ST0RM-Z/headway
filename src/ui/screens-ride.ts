@@ -6,7 +6,7 @@ import { onLeave, type HashRoute } from './lifecycle.ts';
 import { track } from './analytics.ts';
 import { feedbackCard, fetchSummary, summaryText } from './feedback.ts';
 import { createMap } from './map.ts';
-import { drawRide } from './map.ts';
+import { drawRide, type MapView } from './map.ts';
 import { signedIn } from './account.ts';
 import { goOpen, goOpensAt } from './go-window.ts';
 import { startPoller } from './poller.ts';
@@ -140,6 +140,11 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const mapBox = h('div', { class: 'ridemap' });
   const liveNote = h('p', { class: 'hint', role: 'status' });
   const shareNote = h('p', { class: 'hint' });
+  const shareWait = h('p', { class: 'hint', role: 'status' });
+  // The map card is built once. Redraws change its text only, so a drag or pinch is never cut off.
+  const above = h('div', { class: 'ridepart' });
+  const below = h('div', { class: 'ridepart' });
+  let view: MapView | null = null;
   let dots: ReturnType<typeof drawRide> | null = null;
   let sharing: Sharing | null = null;
   let left = false;
@@ -158,11 +163,25 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     paintShare(); shareNote.textContent = 'Looking for your location…';
   });
   paintShare();
+  const mapCard = h('section', { class: 'card ridemapcard' }, mapBox, liveNote, shareBtn, shareNote, shareWait);
+  body.append(above, mapCard, below);
+  /** The stops in the list, which are the ones the map marks: from boarding to where you get off (or the last stop). */
+  const tripStops = Array.from(p.stops, (si) => tt.stops[si]!).slice(fixed.pos, fixed.toPos > 0 ? fixed.toPos + 1 : p.stops.length);
+  const showStop = (s: LatLon & { name: string }): void => {
+    if (!view) return;
+    // Stop any pending widening of the view from pulling the map away again.
+    view.map.fire('movestart', { originalEvent: new Event('tap') });
+    mapBox.dataset.focus = s.name;
+    view.flyTo(s, 15);
+    mapBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
   void createMap(mapBox, routePts[0]!, 12, true).then((v) => {
     if (!v) { mapBox.remove(); return; }
     if (left) { v.destroy(); return; }
     onLeave(v.destroy);
-    dots = drawRide(v, routePts, routeColor(tt, p.route));
+    view = v;
+    dots = drawRide(v, routePts, tripStops, routeColor(tt, p.route));
+    mapBox.dataset.stops = String(tripStops.length);
     drawDots();
   });
   const drawDots = (): void => {
@@ -193,7 +212,8 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   const slot = h('div', { class: 'feedslot' });
   const draw = () => {
     const now = nowEpoch();
-    clear(body);
+    clear(above);
+    clear(below);
     const times = fixed.times;
     const n = p.stops.length;
     let cur = fixed.pos;
@@ -218,35 +238,38 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       headline = `Next stop: ${tt.stops[p.stops[nx]!]!.name}`;
       sub = `Scheduled ${clockOf(times[nx] as number)}, in ${minutes((times[nx] as number) - now)} min`;
     }
-    body.appendChild(h('section', { class: 'card ridehead' }, h('div', { class: 'row' }, badge(tt, p.route), h('strong', null, p.headsign || tt.stops[p.stops[n - 1]!]!.name)), h('h2', null, headline), h('p', { class: 'hint' }, sub), crowdNote));
+    above.appendChild(h('section', { class: 'card ridehead' }, h('div', { class: 'row' }, badge(tt, p.route), h('strong', null, p.headsign || tt.stops[p.stops[n - 1]!]!.name)), h('h2', null, headline), h('p', { class: 'hint' }, sub), crowdNote));
     if (dest > 0 && !arrived) {
       const left = dest - Math.max(cur, fixed.pos);
       if (departed && left === 1) {
         // One stop to go: say it loudly, and buzz once if the phone can.
-        body.appendChild(h('section', { class: 'card dropalert', role: 'alert' }, h('strong', null, 'Get ready to get off'), h('p', null, `Next stop is ${tt.stops[p.stops[dest]!]!.name}. Move towards the door.`)));
+        above.appendChild(h('section', { class: 'card dropalert', role: 'alert' }, h('strong', null, 'Get ready to get off'), h('p', null, `Next stop is ${tt.stops[p.stops[dest]!]!.name}. Move towards the door.`)));
         if (!nudged) { nudged = true; try { navigator.vibrate?.([300, 150, 300, 150, 600]); } catch { /* not supported */ } }
       }
-      body.appendChild(h('section', { class: 'card getoff' }, h('strong', null, `Get off at ${tt.stops[p.stops[dest]!]!.name}`), h('p', null, `${left} stop${left === 1 ? '' : 's'} to go, about ${minutes((times[dest] as number) - now)} min (${clockOf(times[dest] as number)})`)));
+      above.appendChild(h('section', { class: 'card getoff' }, h('strong', null, `Get off at ${tt.stops[p.stops[dest]!]!.name}`), h('p', null, `${left} stop${left === 1 ? '' : 's'} to go, about ${minutes((times[dest] as number) - now)} min (${clockOf(times[dest] as number)})`)));
     }
     const end = dest > 0 ? dest : n - 1;
     const rows = [];
     for (let i = fixed.pos; i <= end; i++) {
       const passed = departed && i < cur;
       const isNow = departed && i === cur && !arrived && !finished;
-      rows.push(h('li', { class: `stoprow${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}${i < end ? ' ontrip' : ''}` },
+      const stop = tt.stops[p.stops[i]!]!;
+      rows.push(h('li', { class: `stoprow tappable${passed ? ' passed' : ''}${isNow ? ' now' : ''}${i === dest ? ' dest' : ''}${i < end ? ' ontrip' : ''}`, role: 'button', tabindex: '0', on: { click: () => showStop(stop), keydown: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') showStop(stop); } } },
         h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'nm' }, tt.stops[p.stops[i]!]!.name, isNow ? h('small', null, `${cap(vh)} should be here`) : null), h('span', { class: 'tm' }, clockOf(times[i] as number))));
     }
     // Sharing is offered only close to departure (and kept for anyone already sharing).
     const shareOpen = !!sharing || goOpen(times[fixed.pos] as number, now);
-    body.appendChild(h('section', { class: 'card ridemapcard' }, mapBox, liveNote, shareOpen ? [shareBtn, shareNote] : h('p', { class: 'hint', role: 'status' }, `Sharing your ride opens at ${clockOf(goOpensAt(times[fixed.pos] as number))}.`)));
-    body.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));
-    body.appendChild(h('p', { class: 'hint' }, `Times follow the schedule, not live. The ${vh} may be early or late.`));
+    shareBtn.hidden = shareNote.hidden = !shareOpen;
+    shareWait.hidden = shareOpen;
+    shareWait.textContent = `Sharing your ride opens at ${clockOf(goOpensAt(times[fixed.pos] as number))}.`;
+    below.appendChild(h('section', { class: 'card' }, h('ol', { class: 'stoplist' }, rows)));
+    below.appendChild(h('p', { class: 'hint' }, `Times follow the schedule, not live. The ${vh} may be early or late.`));
     if (departed && feedbackState === 'idle') {
       feedbackState = 'shown';
       slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; markAsked(key); }, vh, key));
     }
-    body.appendChild(slot);
-    body.appendChild(h('a', { class: 'btn ghost', href: arrived || finished ? '#/' : lineHref(routeId, fixed.pattern, boardStop.id, r.q.get('to') ?? undefined) }, arrived || finished ? 'Done' : 'End journey'));
+    below.appendChild(slot);
+    below.appendChild(h('a', { class: 'btn ghost', href: arrived || finished ? '#/' : lineHref(routeId, fixed.pattern, boardStop.id, r.q.get('to') ?? undefined) }, arrived || finished ? 'Done' : 'End journey'));
   };
   draw();
   const timer = setInterval(draw, 15000);

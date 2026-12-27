@@ -326,3 +326,9 @@ a.dep:active { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 /* How full the next bus or train is, from riders. */
 .crowd { font-weight: 600; margin: 4px 0 0; }
 span.crowd { display: block; padding: 0 0 6px; }
+
+/* Ride screen: the two halves around the map lay out as if they were not wrapped. */
+.ridepart { display: contents; }
+.ridemapcard > [hidden] { display: none; }
+.ridemap { height: 280px; }
+.stoprow.tappable { cursor: pointer; }
