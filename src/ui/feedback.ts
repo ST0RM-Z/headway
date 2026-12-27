@@ -14,7 +14,7 @@ export const QUESTIONS: Question[] = [
 /** The questions with the timing one worded for the vehicle riders are on ("bus" or "train"). */
 export const questionsFor = (vehicle: string): Question[] => QUESTIONS.map((q) => (q.key === 'timing' ? { ...q, ask: `Was the ${vehicle} on time?` } : q));
 
-export type Report = { route_id: string; stop_id?: string; crowding?: number; ride?: number; timing?: number; cleanliness?: number };
+export type Report = { route_id: string; stop_id?: string; trip_key?: string; answered_at?: string; crowding?: number; ride?: number; timing?: number; cleanliness?: number };
 
 const OUTBOX = 'headway.outbox';
 const DEVICE = 'headway.device';
@@ -45,7 +45,10 @@ export async function flushOutbox(): Promise<void> {
   const keep: Report[] = [];
   for (const rep of queue) {
     try {
-      const res = await fetch(`${SERVICES.reports.url}/rest/v1/ride_reports`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ ...rep, device_id: deviceId() }) });
+      const post = (body: Report) => fetch(`${SERVICES.reports.url}/rest/v1/ride_reports`, { method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ ...body, device_id: deviceId() }) });
+      let res = await post(rep);
+      // A database that has not had the live-crowding migration refuses the two new columns: send the answer without them.
+      if (res.status === 400 && rep.trip_key) { const { trip_key: _t, answered_at: _a, ...old } = rep; res = await post(old); }
       if (!res.ok && res.status >= 500) keep.push(rep);
     } catch {
       keep.push(rep);
@@ -84,11 +87,11 @@ export function summaryText(s: Summary): string {
 }
 
 /** "How's your ride?": optional multiple-choice answers, sent anonymously. */
-export function feedbackCard(routeId: string, stopId: string, onDone: () => void, vehicle = 'bus'): HTMLElement {
+export function feedbackCard(routeId: string, stopId: string, onDone: () => void, vehicle = 'bus', trip?: string): HTMLElement {
   const picked: Partial<Record<Question['key'], number>> = {};
   const card = h('section', { class: 'card feedback' });
   const send = h('button', { class: 'btn', type: 'button', disabled: true, on: { click: () => {
-    submitReport({ route_id: routeId, stop_id: stopId, ...picked });
+    submitReport({ route_id: routeId, stop_id: stopId, ...(trip ? { trip_key: trip, answered_at: new Date().toISOString() } : {}), ...picked });
     card.replaceChildren(h('p', { class: 'thanks' }, 'Thank you. Your answers help the next rider.'));
     onDone();
   } } }, 'Send');

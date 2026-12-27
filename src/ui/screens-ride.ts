@@ -11,6 +11,7 @@ import { signedIn } from './account.ts';
 import { goOpen, goOpensAt } from './go-window.ts';
 import { startPoller } from './poller.ts';
 import { fetchBus, startSharing, tripKey, type Sharing } from './live.ts';
+import { crowdText, fetchCrowding, markAsked, wasAsked } from './crowding.ts';
 
 export const lineHref = (routeId: string, pattern: number, atStopId: string, toStopId?: string): string =>
   `#/line/${encodeURIComponent(routeId)}?p=${pattern}&at=${encodeURIComponent(atStopId)}${toStopId ? `&to=${encodeURIComponent(toStopId)}` : ''}`;
@@ -39,9 +40,11 @@ function findTrip(tt: Timetable, routeId: string, q: URLSearchParams, now: numbe
   let pos = -1;
   for (let i = 0; i < sp.length; i += 2) if (sp[i] === pattern) { pos = sp[i + 1] as number; break; }
   if (pos < 0 || pos >= p.stops.length - 1) return `This ${vehicleOf(tt, p.route)} does not leave from that stop.`;
-  const departure = nextDepartures(tt, board, now, 60).find((d) => d.pattern === pattern);
+  const pinned = Number(q.get('d'));
+  const from = pinned > now - 3 * 3600 && pinned < now + 86_400 ? Math.min(now, pinned - 60) : now;
+  const departure = nextDepartures(tt, board, from, 60).find((d) => d.pattern === pattern && (from === now || d.departs >= pinned));
   if (!departure) return 'No more buses on this line from that stop today.';
-  const times = tripStopTimes(tt, pattern, pos, departure.departs, now);
+  const times = tripStopTimes(tt, pattern, pos, departure.departs, from);
   if (!times) return `Could not work out the times for this ${vehicleOf(tt, p.route)}.`;
   const to = lk.stops.get(q.get('to') ?? '');
   let toPos = -1;
@@ -82,7 +85,8 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   return h('div', { class: 'linepage' },
     h('section', { class: 'card' },
       h('div', { class: 'row' }, badge(tt, p.route), h('h2', null, p.headsign || last.name)),
-      h('p', { class: 'hint' }, `Next ${vehicleOf(tt, p.route)} from ${boardStop.name}: ${mins <= 0 ? 'now' : `in ${mins} min`} (${clockOf(t.departure.departs)})`)),
+      h('p', { class: 'hint' }, `Next ${vehicleOf(tt, p.route)} from ${boardStop.name}: ${mins <= 0 ? 'now' : `in ${mins} min`} (${clockOf(t.departure.departs)})`),
+      crowdLine(tripKey(routeId, t.pattern, t.times[0] as number), tt.routes[p.route]!.mode)),
     h('section', { class: 'card' },
       h('p', { class: 'hint' }, t.toPos > 0 ? `Getting off at ${tt.stops[p.stops[t.toPos]!]!.name}: ${stopsBetween} stop${stopsBetween === 1 ? '' : 's'}, about ${minutes((t.times[t.toPos] as number) - t.departure.departs)} min.` : 'Tap the stop where you want to get off.'),
       h('ol', { class: 'stoplist' }, rows)),
@@ -91,6 +95,12 @@ export function renderLine(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       : h('p', { class: 'hint gowait', role: 'status' }, `Go opens at ${clockOf(goOpensAt(t.departure.departs))}, 30 minutes before the ${vehicleOf(tt, p.route)} leaves.`)),
     summaryCard(routeId),
     h('p', { class: 'hint' }, 'Scheduled times, not live.'));
+}
+
+function crowdLine(key: string, mode: string): HTMLElement {
+  const line = h('p', { class: 'crowd', role: 'status', hidden: true });
+  void fetchCrowding([key]).then((all) => { const c = all[key]; if (!c) return; line.textContent = crowdText(c, mode); line.hidden = false; });
+  return line;
 }
 
 /** Rider-reported summary, filled in when it arrives. Hidden until 5 riders have reported. */
@@ -111,15 +121,22 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   track('ride_go', { q: routeId });
   // Pin the bus we started with, so the screen keeps following it after it leaves the stop.
   const fixed = first;
+  if (!r.q.get('d')) history.replaceState(history.state, '', `${location.hash}&d=${fixed.departure.departs}`);
   const p = tt.patterns[fixed.pattern]!;
   const boardStop = tt.stops[fixed.board]!;
   const body = h('div', { class: 'ridebody' });
-  let feedbackState: 'idle' | 'shown' | 'done' = 'idle';
   let nudged = false;
   const vh = vehicleOf(tt, p.route);
   const routePts: LatLon[] = Array.from(p.stops, (si) => tt.stops[si]!);
   const cum = cumulative(routePts);
   const key = tripKey(routeId, fixed.pattern, fixed.times[0] as number);
+  let feedbackState: 'idle' | 'shown' | 'done' = wasAsked(key) ? 'done' : 'idle';
+  const crowdNote = h('p', { class: 'crowd', role: 'status', hidden: true });
+  const pollCrowd = async (): Promise<void> => {
+    const c = (await fetchCrowding([key]))[key];
+    crowdNote.textContent = c ? crowdText(c, tt.routes[p.route]!.mode) : '';
+    crowdNote.hidden = !c;
+  };
   const mapBox = h('div', { class: 'ridemap' });
   const liveNote = h('p', { class: 'hint', role: 'status' });
   const shareNote = h('p', { class: 'hint' });
@@ -158,6 +175,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
   /** True when the server answered (even with nobody sharing), false when it could not be reached. */
   const pollBus = async (): Promise<boolean> => {
     let answered = true;
+    void pollCrowd();
     try { busFix = await fetchBus(key); } catch { busFix = null; answered = false; }
     if (left) return answered;
     if (busFix && trusted()) {
@@ -200,7 +218,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
       headline = `Next stop: ${tt.stops[p.stops[nx]!]!.name}`;
       sub = `Scheduled ${clockOf(times[nx] as number)}, in ${minutes((times[nx] as number) - now)} min`;
     }
-    body.appendChild(h('section', { class: 'card ridehead' }, h('div', { class: 'row' }, badge(tt, p.route), h('strong', null, p.headsign || tt.stops[p.stops[n - 1]!]!.name)), h('h2', null, headline), h('p', { class: 'hint' }, sub)));
+    body.appendChild(h('section', { class: 'card ridehead' }, h('div', { class: 'row' }, badge(tt, p.route), h('strong', null, p.headsign || tt.stops[p.stops[n - 1]!]!.name)), h('h2', null, headline), h('p', { class: 'hint' }, sub), crowdNote));
     if (dest > 0 && !arrived) {
       const left = dest - Math.max(cur, fixed.pos);
       if (departed && left === 1) {
@@ -225,7 +243,7 @@ export function renderRide(tt: Timetable, routeId: string, r: HashRoute): HTMLEl
     body.appendChild(h('p', { class: 'hint' }, `Times follow the schedule, not live. The ${vh} may be early or late.`));
     if (departed && feedbackState === 'idle') {
       feedbackState = 'shown';
-      slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; }, vh));
+      slot.appendChild(feedbackCard(routeId, boardStop.id, () => { feedbackState = 'done'; markAsked(key); }, vh, key));
     }
     body.appendChild(slot);
     body.appendChild(h('a', { class: 'btn ghost', href: arrived || finished ? '#/' : lineHref(routeId, fixed.pattern, boardStop.id, r.q.get('to') ?? undefined) }, arrived || finished ? 'Done' : 'End journey'));
