@@ -176,6 +176,7 @@ test('one stop before the get-off stop, the ride screen says get ready', async (
   await page.locator('a.dep').first().click();
   await page.locator('.stoprow:not(.here) a').last().click();
   await page.locator('a.btn.go').click();
+  await expect(page.locator('.ridehead')).toBeVisible();
   await expect(page.locator('.dropalert')).toHaveCount(0);
   await page.clock.fastForward('00:21:00');
   await expect(page.locator('.dropalert')).toBeVisible();

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { checkDenied, checkHeaders, checkVersion } from '../scripts/live-check.ts';
 
@@ -43,5 +44,14 @@ describe('checkDenied', () => {
   it('fails when the public key got an answer', () => {
     expect(checkDenied('events', 200)[0]).toMatch(/events.*200/);
     expect(checkDenied('admin_bus_day', 204).length).toBe(1);
+  });
+});
+
+describe('the script itself', () => {
+  // The pipeline runs it with plain Node, which knows nothing of the bundler's aliases such as @city.
+  it('loads under plain Node', () => {
+    const r = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/live-check.ts'], { encoding: 'utf8' });
+    expect(r.stderr).toContain('usage: live-check.ts');
+    expect(r.status).toBe(2);
   });
 });
