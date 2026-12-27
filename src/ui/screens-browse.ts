@@ -1,4 +1,6 @@
-import { distanceMetres, formatClock, localParts, nextDepartures, nowEpoch, dayLabel, searchRoutes, searchStopIndices, routeLabel } from '../core/index.ts';
+import { distanceMetres, formatClock, localParts, nextDepartures, nowEpoch, dayLabel, searchRoutes, searchStopIndices, routeLabel, tripStopTimes } from '../core/index.ts';
+import { crowdText, fetchCrowding, type Crowd } from './crowding.ts';
+import { tripKey } from './live.ts';
 import type { LatLon, Timetable } from '../core/types.ts';
 import { clear, debounce, h } from './dom.ts';
 import { addStops, createMap, fit } from './map.ts';
@@ -23,19 +25,34 @@ export function renderStop(tt: Timetable, id: string): HTMLElement {
   const stop = tt.stops[idx]!;
   const board = h('ul', { class: 'list deps' });
   const stamp = h('p', { class: 'hint' });
+  // Kept between redraws, so a status does not blink out while it is being fetched again.
+  let crowds: Record<string, Crowd> = {};
   const draw = () => {
     const now = nowEpoch();
     const today = localParts(now).dayNum;
     const deps = nextDepartures(tt, idx, now, 20);
     clear(board);
+    const lines = new Map<string, { el: HTMLElement; mode: string }>();
     if (deps.length === 0) board.appendChild(h('li', { class: 'empty' }, 'No scheduled departures found.'));
     for (const d of deps) {
       const p = localParts(d.departs);
       const mins = Math.round((d.departs - now) / 60);
+      // Riders already on an approaching bus or train may have said how full it is.
+      const sp = tt.stopPatterns[idx] ?? new Int32Array();
+      let pos = -1;
+      for (let i = 0; i < sp.length; i += 2) if (sp[i] === d.pattern) { pos = sp[i + 1] as number; break; }
+      const times = pos >= 0 && lines.size < 10 && mins <= 60 ? tripStopTimes(tt, d.pattern, pos, d.departs, now) : null;
+      const crowd = h('span', { class: 'hint crowd', hidden: true });
+      if (times) lines.set(tripKey(tt.routes[d.route]!.id, d.pattern, times[0] as number), { el: crowd, mode: tt.routes[d.route]!.mode });
       board.appendChild(h('li', null, h('a', { class: 'dep', href: lineHref(tt.routes[d.route]!.id, d.pattern, stop.id) }, badge(tt, d.route), h('span', { class: 'to' }, d.headsign || routeLabel(tt, d.route)),
         h('span', { class: 'at' }, p.dayNum === today ? formatClock(p.sec) : `${dayLabel(p.dayNum, today)} ${formatClock(p.sec)}`,
-          mins >= 0 && mins <= 60 ? h('span', { class: 'hint' }, mins <= 0 ? ' now' : ` in ${mins} min`) : null))));
+          mins >= 0 && mins <= 60 ? h('span', { class: 'hint' }, mins <= 0 ? ' now' : ` in ${mins} min`) : null)), crowd));
     }
+    const show = (): void => {
+      for (const [k, v] of lines) { const c = crowds[k]; v.el.textContent = c ? crowdText(c, v.mode) : ''; v.el.hidden = !c; }
+    };
+    show();
+    void fetchCrowding([...lines.keys()]).then((all) => { crowds = all; show(); });
     stamp.textContent = `Scheduled times, not live. Checked at ${formatClock(localParts(now).sec)}.`;
   };
   draw();

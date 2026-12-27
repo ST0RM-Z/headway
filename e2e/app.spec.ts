@@ -533,7 +533,7 @@ for (const [routeId, vehicle] of [['D2', 'bus'], ['D1', 'bus'], ['M1', 'train']]
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ route_id: routeId, stop_id: at, crowding: 3, ride: 1, timing: 2, cleanliness: 1 });
     expect(typeof sent[0]!.device_id).toBe('string');
-    expect(Object.keys(sent[0]!).sort()).toEqual(['cleanliness', 'crowding', 'device_id', 'ride', 'route_id', 'stop_id', 'timing']); // nothing else about the rider
+    expect(Object.keys(sent[0]!).sort()).toEqual(['answered_at', 'cleanliness', 'crowding', 'device_id', 'ride', 'route_id', 'stop_id', 'timing', 'trip_key']); // which bus and when, nothing else about the rider
   });
 }
 
@@ -677,5 +677,45 @@ test('"Use my location" is offered at one end of a trip only', async ({ browser 
   // Typing something else frees it again.
   await page.getByLabel('To', { exact: true }).fill('nav');
   await expect(gps(0)).toBeVisible();
+  await ctx.close();
+});
+
+test('a rider is asked once per ride, and others see how full it is', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  const sent: string[] = [];
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const asked = new Set<string>();
+  await ctx.route('**/rest/v1/rpc/trip_crowding', (route) => {
+    const keys = (JSON.parse(route.request().postData() ?? '{}') as { p_trips: string[] }).p_trips;
+    keys.forEach((k) => asked.add(k));
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.fromEntries(keys.map((k) => [k, { level: 2, riders: 1, age: 180, stop: null }]))) });
+  });
+  await ctx.route('**/rest/v1/ride_reports', (route) => { sent.push(route.request().postData() ?? ''); return route.fulfill({ status: 201, body: '' }); });
+  const page = await ctx.newPage();
+  await page.clock.install({ time: new Date('2026-12-23T10:00:00+05:30') });
+  await page.goto('/');
+  await page.locator('a.dep').first().click();
+  await expect(page.getByText('Seats left · 1 rider').first()).toBeVisible();
+  // The stop's departure list shows it too, for the same vehicles.
+  const line = page.url();
+  const at = new URL(line).hash.match(/at=([^&]+)/)![1]!;
+  await page.goto(`/#/stop/${at}`);
+  await expect(page.locator('.deps .crowd').first()).toContainText('Seats left');
+  await page.goto(line);
+  await page.locator('.stoprow:not(.here) a').last().click();
+  await page.locator('a.btn.go').click();
+  await expect(page.locator('.ridehead')).toContainText('Seats left · 1 rider');
+  await page.clock.fastForward('00:08:00');
+  await page.getByRole('button', { name: 'Seats left', exact: true }).click();
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Thank you.')).toBeVisible();
+  // The answer is filed under the same vehicle the stop and line screens look up.
+  expect(asked.has((JSON.parse(sent[0]!) as { trip_key: string }).trip_key)).toBe(true);
+  // Reopening the same ride mid-journey follows the same vehicle and does not ask again.
+  const ride = page.url();
+  await page.reload();
+  await expect(page.locator('.ridehead')).toContainText('Next stop');
+  expect(page.url()).toBe(ride);
+  await expect(page.getByText("How's your ride?")).toHaveCount(0);
   await ctx.close();
 });

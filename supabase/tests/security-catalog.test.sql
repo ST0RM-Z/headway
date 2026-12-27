@@ -46,8 +46,8 @@ begin
 
   -- The only privileged functions the public can call are the two safe summaries.
   select string_agg(p.proname, ', ') into v from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('bus_position', 'line_summary');
-  perform t.report('catalog: anon can call only bus_position and line_summary among privileged functions', v is null, v);
+   where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('bus_position', 'line_summary', 'trip_crowding');
+  perform t.report('catalog: anon can call only bus_position, line_summary and trip_crowding among privileged functions', v is null, v);
 
   -- Internal helpers and triggers are not callable through the API at all.
   select string_agg(p.proname, ', ') into v from pg_proc p join pg_namespace n on n.oid = p.pronamespace
