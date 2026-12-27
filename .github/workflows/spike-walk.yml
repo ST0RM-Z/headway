@@ -1,0 +1,16 @@
+# Throwaway: measures offline walking routes. Delete with the branch.
+name: spike walk routing
+on:
+  push:
+    branches: [spike/walk-routing]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node --experimental-strip-types --max-old-space-size=6000 spike/walk-routing.mjs
