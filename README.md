@@ -19,7 +19,7 @@ npm run build      # writes dist/, including the service worker
 npm run bench      # routing speed on the real data (needs the data step first)
 ```
 
-`npm run data` reads a GTFS folder (`stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar.txt`, optional `calendar_dates.txt`) and writes `public/data/timetable.json` plus `build-report.json`. Trips with impossible times (for example a 24-hour jump between stops) are dropped and listed in the report. On the current Ahmedabad feed that is 77 of 14,323 trips.
+`npm run data` reads a GTFS folder (`stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar.txt`, optional `calendar_dates.txt`) and writes `public/data/timetable.json` plus `build-report.json`. Trips with impossible times (for example a 24-hour jump between stops) are dropped and listed in the report. Trips whose times go backwards are kept with the time corrected, and counted under `adjusted`. The validator runs first and prints what it finds; add `--strict` to stop on validation errors. On the current Ahmedabad feed that is 77 of 14,323 trips.
 
 ## Data licence: read before you publish
 
