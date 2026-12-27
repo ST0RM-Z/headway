@@ -9,7 +9,7 @@ import { renderPlan, renderResults } from './ui/screens-plan.ts';
 import { renderStop, renderRoute, renderRoutes } from './ui/screens-browse.ts';
 import { renderHome } from './ui/screens-home.ts';
 import { flushOutbox } from './ui/feedback.ts';
-import { track } from './ui/analytics.ts';
+import { countVisit, track } from './ui/analytics.ts';
 import { renderAdmin } from './ui/admin.ts';
 import { headerIcon, renderAccount, signedIn, syncHeaderAvatar } from './ui/account.ts';
 import { captureAuthSession } from './ui/auth-callback.ts';
@@ -114,13 +114,14 @@ async function boot(): Promise<void> {
   }
   render();
   track('app_open');
+  countVisit();
   void askLocationOnce();
   // Save the place list for offline search once the app is up and idle.
   if (navigator.onLine) { setTimeout(warmPlaces, 2500); setTimeout(() => void flushOutbox(), 4000); }
 }
 
 const syncOnline = (): void => { document.documentElement.classList.toggle('is-offline', !navigator.onLine); };
-window.addEventListener('online', () => { syncOnline(); void flushOutbox(); });
+window.addEventListener('online', () => { syncOnline(); countVisit(); void flushOutbox(); });
 window.addEventListener('offline', syncOnline);
 syncOnline();
 window.addEventListener('hashchange', render);

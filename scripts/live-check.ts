@@ -35,7 +35,7 @@ export function checkDenied(what: string, status: number): string[] {
 }
 
 const TABLES = ['events', 'ride_reports', 'live_pings', 'profiles', 'admins', 'saved_places', 'rate_limits'];
-const ADMIN_RPCS = ['admin_bus_day', 'admin_analytics', 'admin_overview'];
+const ADMIN_RPCS = ['admin_bus_day', 'admin_analytics', 'admin_overview', 'admin_usage'];
 
 async function main(): Promise<void> {
   const [site, env = 'prod', sha] = process.argv.slice(2);
