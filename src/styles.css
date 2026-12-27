@@ -439,3 +439,5 @@ main.enter { animation: screen-in .3s var(--ease); }
 .plan .picker > input { min-height: 46px; padding-top: 10px; padding-bottom: 10px; }
 .plan .picker::before { top: 18px; }
 .plan .picker:has(.quick:not([hidden]))::before { top: 68px; }
+/* Filled blue buttons carry white text in both modes; the deeper blue keeps it readable in dark mode. */
+.btn.primary, .btn.go, .feedback .row .btn:not(.ghost), .chip[aria-pressed="true"], .it .tag, .feed .hero { background: #0a6cf0; color: #fff; }
