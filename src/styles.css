@@ -1,11 +1,9 @@
 :root {
   --bg: #eef2f0; --card: #fff; --ink: #14201b; --muted: #637169; --brand: #0a7d55; --brand-ink: #fff; --accent: #f2b705;
   --line: #e1e8e4; --err: #b3261e; --warn-bg: #fff3cd; --radius: 16px; --shadow: 0 1px 2px #0001, 0 4px 14px #0000000d;
-  color-scheme: light dark;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0d1411; --card: #172019; --ink: #e8f0ec; --muted: #9bb0a6; --line: #26352d; --err: #ff8a80; --warn-bg: #4a3f12; --brand: #2bc98a; --brand-ink: #06281c; --shadow: 0 1px 2px #0006; }
-}
+:root:where([data-theme="dark"]) { --bg: #0d1411; --card: #172019; --ink: #e8f0ec; --muted: #9bb0a6; --line: #26352d; --err: #ff8a80; --warn-bg: #4a3f12; --brand: #2bc98a; --brand-ink: #06281c; --shadow: 0 1px 2px #0006; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 16px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--ink); }
@@ -126,7 +124,7 @@ input[type=search], input[type=date], input[type=time], select { width: 100%; pa
 
 /* ---------- Refined, Transit-style theme (overrides above) ---------- */
 :root { --bg: #f2f2f7; --card: #fff; --ink: #1c1c1e; --muted: #636366; --brand: #0066d6; --brand-ink: #fff; --deep: #1c1c1e; --signal: #ff9f0a; --bus: #c2410c; --brts: #e11d48; --metro: #1d4ed8; --walk: #636366; --line: #e5e5ea; --radius: 22px; --fill: #7676801f; --glass: #ffffffb8; --hair: #3c3c4321; --go: linear-gradient(180deg, #0a7aea, #0062cc); --lift: 0 0 0 .5px #3c3c4314, 0 1px 2px #0000000a, 0 10px 30px -18px #00000040; --float: 0 0 0 .5px #3c3c4324, 0 12px 32px -12px #00000047; --ease: cubic-bezier(.32, .72, 0, 1); }
-@media (prefers-color-scheme: dark) { :root { --bg: #000; --card: #1c1c1e; --ink: #f2f2f7; --muted: #aeaeb2; --brand: #409cff; --brand-ink: #001a36; --deep: #1c1c1e; --line: #38383a; --walk: #aeaeb2; --fill: #7676803d; --glass: #1c1c1eb8; --hair: #ffffff1f; --go: linear-gradient(180deg, #5aabff, #3391ff); --lift: inset 0 .5px 0 #ffffff14; --float: inset 0 .5px 0 #ffffff1f, 0 12px 32px -12px #000; } }
+:root:where([data-theme="dark"]) { --bg: #000; --card: #1c1c1e; --ink: #f2f2f7; --muted: #aeaeb2; --brand: #409cff; --brand-ink: #001a36; --deep: #1c1c1e; --line: #38383a; --walk: #aeaeb2; --fill: #7676803d; --glass: #1c1c1eb8; --hair: #ffffff1f; --go: linear-gradient(180deg, #5aabff, #3391ff); --lift: inset 0 .5px 0 #ffffff14; --float: inset 0 .5px 0 #ffffff1f, 0 12px 32px -12px #000; }
 body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; letter-spacing: -.005em; }
 .top { padding: calc(10px + env(safe-area-inset-top)) 16px 8px; flex-wrap: nowrap; justify-content: space-between; background: var(--bg); }
 .top h1 { font-size: 1.45rem; font-weight: 800; letter-spacing: -.03em; color: var(--brand); }
@@ -335,7 +333,7 @@ span.crowd { display: block; padding: 0 0 6px; }
 
 /* ---------- Two layers, as in current iOS: flat solid content, clear glass only on the controls that float over it ---------- */
 :root { --bg: #f2f2f7; --card: #fff; --ink: #000; --muted: #6c6c70; --brand: #0a6cf0; --brand-ink: #fff; --line: #3c3c4324; --fill: #7878801f; --radius: 28px; --glass: #ffffff85; --rim: #ffffffcc; --shade: 0 10px 34px -10px #00000038, 0 2px 6px #0000000d; --ease: cubic-bezier(.32, .72, 0, 1); }
-@media (prefers-color-scheme: dark) { :root { --bg: #000; --card: #1c1c1e; --ink: #fff; --muted: #98989f; --brand: #3d94ff; --brand-ink: #001630; --line: #54545899; --fill: #7878803d; --glass: #28282c8c; --rim: #ffffff33; --shade: 0 12px 34px -10px #000c; } }
+:root:where([data-theme="dark"]) { --bg: #000; --card: #1c1c1e; --ink: #fff; --muted: #98989f; --brand: #3d94ff; --brand-ink: #001630; --line: #54545899; --fill: #7878803d; --glass: #28282c8c; --rim: #ffffff33; --shade: 0 12px 34px -10px #000c; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif; letter-spacing: -.012em; -webkit-font-smoothing: antialiased; background: var(--bg); }
 
 /* The glass: thin, very see-through, with a bright rim that catches light on the top and bottom edges. */
@@ -441,3 +439,21 @@ main.enter { animation: screen-in .3s var(--ease); }
 .plan .picker:has(.quick:not([hidden]))::before { top: 68px; }
 /* Filled blue buttons carry white text in both modes; the deeper blue keeps it readable in dark mode. */
 .btn.primary, .btn.go, .feedback .row .btn:not(.ghost), .chip[aria-pressed="true"], .it .tag, .feed .hero { background: #0a6cf0; color: #fff; }
+
+:root:where([data-theme="dark"]) { color-scheme: dark; }
+
+/* Saved places sit with the other shortcuts under each box, not as large buttons above it. */
+.plan .picker .quick { display: contents; }
+.plan .picker .row:not(.quick) { flex-wrap: wrap; }
+.plan .picker .quick .chip { min-height: 36px; padding: 0 12px; gap: 5px; font-size: .9rem; font-weight: 600; background: var(--fill); box-shadow: none; }
+.plan .picker::before, .plan .picker:has(.quick:not([hidden]))::before { top: 18px; }
+/* Keyboard focus in the app's blue, and the map credit stays clear of the sheet. */
+:focus-visible { outline-color: var(--brand); }
+.mapwrap .maplibregl-ctrl-bottom-right { bottom: 30px; }
+/* Three shortcuts fit on one line on a 390px phone. */
+.plan .picker .row:not(.quick) { column-gap: 14px; }
+.plan .picker .row:not(.quick) button { padding-inline: 0; white-space: nowrap; }
+.plan .picker .quick .chip { padding: 0 10px; }
+.plan .picker .row:not(.quick) .chip.chip { padding-inline: 0; font-size: .875rem; white-space: nowrap; }
+.plan .picker .row:not(.quick) { column-gap: 12px; }
+.plan .picker .row:not(.quick) .quick .chip.chip svg { flex: none; }

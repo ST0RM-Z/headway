@@ -176,11 +176,11 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
     quick.hidden = offered.every((o) => o.button.hidden);
   };
   if (shortcuts) void shortcuts().then((rows) => {
-    offered = rows.map((r) => ({ place: r.place, button: h('button', { type: 'button', class: 'chip', on: { click: () => choose(r.place) } }, r.label) }));
+    offered = rows.map((r) => ({ place: r.place, button: h('button', { type: 'button', class: 'chip', on: { click: () => choose(r.place) } }, icon('nearby', 14), r.label) }));
     quick.append(...offered.map((o) => o.button));
     avoid(taken);
   }).catch(() => undefined);
-  const el = h('div', { class: 'picker' }, quick, input, list, h('div', { class: 'row' }, gps, pin), note);
+  const el = h('div', { class: 'picker' }, input, list, h('div', { class: 'row' }, quick, gps, pin), note);
   // Typed text with no tapped suggestion counts as the best match, so Enter never dead-ends.
   const get = (): Place | null => {
     if (value) return value;

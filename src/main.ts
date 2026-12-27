@@ -17,6 +17,7 @@ import { renderAbout } from './ui/screens-about.ts';
 import { renderLine, renderRide } from './ui/screens-ride.ts';
 import { warmPlaces } from './ui/places-index.ts';
 import { APP_ENV, IS_PROD } from './env.ts';
+import { startTheme } from './ui/theme.ts';
 import { scheduleBanner } from './ui/banner.ts';
 import { runCleanup, type HashRoute } from './ui/lifecycle.ts';
 
@@ -97,6 +98,8 @@ function toast(text: string, action?: { label: string; run: () => void }): void 
 }
 
 let installEvent: (Event & { prompt: () => Promise<void> }) | null = null;
+startTheme();
+
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   installEvent = e as typeof installEvent;
