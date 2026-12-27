@@ -24,7 +24,9 @@ const EMPTY = { type: 'FeatureCollection', features: [] } as const;
 /** Creates a map in `el`, or resolves null when it cannot (no WebGL, offline first load, library failed). */
 export async function createMap(el: HTMLElement, center: LatLon = CITY_CENTRE, zoom = 12, interactive = true, effects = false): Promise<MapView | null> {
   try {
-    const dark = !isDaylight(Date.now(), center.lat, center.lon);
+    // A dark map inside a light screen is a harsh block, so it goes dark only after sunset on a phone set to dark mode.
+    const night = (): boolean => window.matchMedia('(prefers-color-scheme: dark)').matches && !isDaylight(Date.now(), center.lat, center.lon);
+    const dark = night();
     const canvas = document.createElement('canvas');
     if (!(canvas.getContext('webgl2') || canvas.getContext('webgl'))) return null;
     const [ml] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')]);
@@ -59,7 +61,7 @@ export async function createMap(el: HTMLElement, center: LatLon = CITY_CENTRE, z
     map.addLayer({ id: 'user-halo', type: 'circle', source: 'user', paint: { 'circle-radius': 16, 'circle-color': '#1a73e8', 'circle-opacity': 0.18 } });
     map.addLayer({ id: 'user-dot', type: 'circle', source: 'user', paint: { 'circle-radius': 6.5, 'circle-color': '#1a73e8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
     // When the sun rises or sets while the map is open, start the screen again so it picks the other style.
-    const themeTimer = setInterval(() => { if (!isDaylight(Date.now(), center.lat, center.lon) !== dark) window.dispatchEvent(new HashChangeEvent('hashchange')); }, 5 * 60 * 1000);
+    const themeTimer = setInterval(() => { if (night() !== dark) window.dispatchEvent(new HashChangeEvent('hashchange')); }, 5 * 60 * 1000);
     let stopFx: (() => void) | null = null;
     let chip: HTMLElement | null = null;
     let gone = false;
@@ -97,14 +99,14 @@ export function addStops(view: MapView, tt: Timetable, onTap: (id: string) => vo
     id: 'stops', type: 'circle', source: 'stops', minzoom: 9,
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 13, 5.5, 16, 9],
-      'circle-color': ['case', ['==', ['get', 'hi'], 1], '#e8710a', view.dark ? '#2bc98a' : '#0a7d55'],
-      'circle-stroke-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-width': 2,
+      'circle-color': ['case', ['==', ['get', 'hi'], 1], '#e8710a', view.dark ? '#3d94ff' : '#0a6cf0'],
+      'circle-stroke-color': view.dark ? '#1c1c1e' : '#fff', 'circle-stroke-width': 2,
     },
   });
   map.addLayer({
     id: 'stop-names', type: 'symbol', source: 'stops', minzoom: 13.5,
     layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': view.dark ? '#d3e2da' : '#33443c', 'text-halo-color': view.dark ? '#0d1411' : '#fff', 'text-halo-width': 1.5 },
+    paint: { 'text-color': view.dark ? '#e5e5ea' : '#3a3a3c', 'text-halo-color': view.dark ? '#1c1c1e' : '#fff', 'text-halo-width': 1.5 },
   });
   map.on('click', 'stops', (e) => {
     const id = e.features?.[0]?.properties?.id;
@@ -139,10 +141,10 @@ export function drawItinerary(view: MapView, tt: Timetable, it: Itinerary, color
   feats.push({ type: 'Feature', properties: { kind: 'start' }, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } });
   feats.push({ type: 'Feature', properties: { kind: 'end' }, geometry: { type: 'Point', coordinates: [b.lon, b.lat] } });
   map.addSource('trip', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } as never });
-  map.addLayer({ id: 'trip-casing', type: 'line', source: 'trip', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#0d1411' : '#fff', 'line-width': 8 } });
+  map.addLayer({ id: 'trip-casing', type: 'line', source: 'trip', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#1c1c1e' : '#fff', 'line-width': 8 } });
   map.addLayer({ id: 'trip-walk', type: 'line', source: 'trip', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'walk'], 1]], paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-dasharray': [1, 1.6] } });
   map.addLayer({ id: 'trip-ride', type: 'line', source: 'trip', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'walk'], 0]], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
-  map.addLayer({ id: 'trip-stops', type: 'circle', source: 'trip', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 5, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'trip-stops', type: 'circle', source: 'trip', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 5, 'circle-color': view.dark ? '#1c1c1e' : '#fff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'trip-ends', type: 'circle', source: 'trip', filter: ['any', ['==', ['get', 'kind'], 'start'], ['==', ['get', 'kind'], 'end']], paint: { 'circle-radius': 8, 'circle-color': ['case', ['==', ['get', 'kind'], 'start'], '#2e9e5b', '#d93025'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   fit(view, pts, 36);
 }
@@ -157,14 +159,15 @@ export function fit(view: MapView, pts: LatLon[], padding = 40): void {
 /** The night style is very dark; lift roads and labels a little so they stay readable on a phone in sunlight or in a bus. */
 function brightenNight(map: MLMap): void {
   const set = (id: string, prop: string, value: string): void => { try { if (map.getLayer(id)) map.setPaintProperty(id, prop as 'line-color', value); } catch { /* layer not in this version of the style */ } };
-  set('highway_minor', 'line-color', '#2c2f2e');
-  set('highway_path', 'line-color', '#4a4f4c');
-  set('highway_major_inner', 'line-color', '#3b3f3d');
-  set('highway_major_casing', 'line-color', 'rgba(110,115,112,0.8)');
-  set('highway_motorway_inner', 'line-color', '#4a4f4c');
-  set('building', 'fill-color', '#161716');
-  set('water', 'fill-color', '#16263a');
-  set('waterway', 'line-color', '#16263a');
+  set('background', 'background-color', '#1a1d21');
+  set('highway_minor', 'line-color', '#2c3036');
+  set('highway_path', 'line-color', '#4a5058');
+  set('highway_major_inner', 'line-color', '#3a3f46');
+  set('highway_major_casing', 'line-color', 'rgba(140,146,156,0.7)');
+  set('highway_motorway_inner', 'line-color', '#4a5058');
+  set('building', 'fill-color', '#23262b');
+  set('water', 'fill-color', '#14304f');
+  set('waterway', 'line-color', '#14304f');
   for (const id of ['highway_name_other', 'highway_name_motorway']) set(id, 'text-color', '#9aa39e');
   for (const id of ['place_other', 'place_suburb', 'place_village', 'place_town', 'place_city', 'place_city_large']) set(id, 'text-color', '#b6c0bb');
 }
@@ -177,18 +180,18 @@ export function drawRide(view: MapView, route: LatLon[], stops: (LatLon & { name
   map.addSource('ride-rest', { type: 'geojson', data: lineOf(route) as never });
   map.addLayer({ id: 'ride-rest', type: 'line', source: 'ride-rest', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 3, 'line-opacity': 0.3 } });
   map.addSource('ride-route', { type: 'geojson', data: lineOf(stops) as never });
-  map.addLayer({ id: 'ride-casing', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#0d1411' : '#fff', 'line-width': 8 } });
+  map.addLayer({ id: 'ride-casing', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': view.dark ? '#1c1c1e' : '#fff', 'line-width': 8 } });
   map.addLayer({ id: 'ride-line', type: 'line', source: 'ride-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 5 } });
   map.addSource('ride-stops', { type: 'geojson', data: { type: 'FeatureCollection', features: stops.map((q) => ({ type: 'Feature', properties: { name: q.name }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } })) } as never });
-  map.addLayer({ id: 'ride-stops', type: 'circle', source: 'ride-stops', paint: { 'circle-radius': 4, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 2 } });
+  map.addLayer({ id: 'ride-stops', type: 'circle', source: 'ride-stops', paint: { 'circle-radius': 4, 'circle-color': view.dark ? '#1c1c1e' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 2 } });
   map.addLayer({
     id: 'ride-names', type: 'symbol', source: 'ride-stops',
     layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-optional': true, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': view.dark ? '#d3e2da' : '#33443c', 'text-halo-color': view.dark ? '#0d1411' : '#fff', 'text-halo-width': 1.5 },
+    paint: { 'text-color': view.dark ? '#e5e5ea' : '#3a3a3c', 'text-halo-color': view.dark ? '#1c1c1e' : '#fff', 'text-halo-width': 1.5 },
   });
   void import('maplibre-gl').then((ml) => { try { map.addControl(new ml.NavigationControl({ showCompass: false }), 'top-right'); } catch { /* map already closed */ } });
   for (const id of ['ride-sched', 'ride-live']) map.addSource(id, { type: 'geojson', data: EMPTY as never });
-  map.addLayer({ id: 'ride-sched', type: 'circle', source: 'ride-sched', paint: { 'circle-radius': 8, 'circle-color': view.dark ? '#0d1411' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'ride-sched', type: 'circle', source: 'ride-sched', paint: { 'circle-radius': 8, 'circle-color': view.dark ? '#1c1c1e' : '#fff', 'circle-stroke-color': color, 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'ride-live', type: 'circle', source: 'ride-live', paint: { 'circle-radius': 10, 'circle-color': '#e8710a', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   const set = (id: string) => (at: LatLon | null): void => { void (map.getSource(id) as GeoJSONSource | undefined)?.setData((at ? { type: 'Point', coordinates: [at.lon, at.lat] } : EMPTY) as never); };
   fit(view, stops, 36);

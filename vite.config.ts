@@ -50,8 +50,8 @@ return {
         scope: base,
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#0d3b2e',
-        theme_color: '#0d3b2e',
+        background_color: '#f2f2f7',
+        theme_color: '#f2f2f7',
         categories: ['travel', 'navigation'],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
