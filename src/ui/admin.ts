@@ -66,6 +66,30 @@ type Analytics = {
   trips: { found: number; none: number }; empty_searches: { q: string; n: number; visits: number }[];
 };
 
+type Usage = {
+  today: number; week: number; month: number; new_users: number;
+  by_day: { day: string; active: number; new: number }[]; by_hour: { hour: number; n: number }[]; by_weekday: { dow: number; n: number }[];
+  funnel: { opened: number; searched: number; planned: number; rode: number };
+};
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Active users, the path from opening to riding, and when people open the app. */
+function usage(u: Usage): HTMLElement[] {
+  const card = (title: string, ...nodes: Node[]): HTMLElement => h('section', { class: 'card' }, h('h3', null, title), ...nodes);
+  const note = (text: string): HTMLElement => h('p', { class: 'hint' }, text);
+  const f = u.funnel;
+  const share = (n: number): string => (f.opened ? ` (${Math.round((n / f.opened) * 100)}%)` : '');
+  return [
+    card('Active users', h('div', { class: 'stats' }, stat(u.today, 'today'), stat(u.week, 'this week'), stat(u.month, 'this month'), stat(u.new_users, 'new')),
+      note('Phones, counted once per day, week (from Monday) and month. New is for the period chosen above. Phones with Do Not Track on are not counted.')),
+    ...(u.by_day.length ? [card('Active users per day', bars(u.by_day.map((d) => ({ label: shortDay(d.day), value: d.active }))))] : []),
+    card('From opening to riding', bars([['Opened' + share(f.opened), f.opened], ['Searched a trip' + share(f.searched), f.searched], ['Got a plan' + share(f.planned), f.planned], ['Started the ride' + share(f.rode), f.rode]].map(([label, value]) => ({ label: String(label), value: Number(value) }))),
+      note('Visits that reached each step. Rides started without planning a trip are not in the last step.')),
+    ...(u.by_hour.length ? [card('Opens by hour (India time)', bars(u.by_hour.map((x) => ({ label: `${String(x.hour).padStart(2, '0')}:00`, value: x.n }))))] : []),
+    ...(u.by_weekday.length ? [card('Opens by weekday', bars(u.by_weekday.map((x) => ({ label: WEEKDAYS[x.dow - 1] ?? '', value: x.n }))))] : []),
+  ];
+}
+
 function bars(rows: { label: string; value: number }[]): HTMLElement {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return h('div', { class: 'bars' }, rows.map((r) => h('div', { class: 'bar' }, h('span', { class: 'bl' }, r.label), h('span', { class: 'bt' }, h('i', { style: `width:${Math.round((r.value / max) * 100)}%` })), h('span', { class: 'bv' }, String(r.value)))));
@@ -157,10 +181,14 @@ export function renderAdmin(tt: Timetable): HTMLElement {
           if (r.status === 401 || r.status === 403) throw new Error('auth');
           if (!r.ok) throw new Error('denied');
           const a = (await r.json()) as Analytics;
+          // Shown only where the database has it; the rest of the page does not depend on it.
+          const ur = await api('/rest/v1/rpc/admin_usage', s.token, { p_days: days });
+          const u = ur.ok ? ((await ur.json()) as Usage) : null;
           const c = a.counts;
           const planned = a.trips.found + a.trips.none;
           fill(
             h('div', { class: 'stats' }, stat(a.visits, 'visits'), stat(c.search_empty ?? 0, 'searches found nothing'), stat(planned ? `${Math.round((a.trips.found / planned) * 100)}%` : '·', 'trips found a plan'), stat(c.ride_go ?? 0, 'journeys started')),
+            ...(u ? usage(u) : []),
             h('section', { class: 'card' }, h('h3', null, 'Searches that found nothing'),
               a.empty_searches.length === 0 ? h('p', { class: 'hint' }, 'None yet.') : missing(groupMisses(a.empty_searches)),
               h('p', { class: 'hint' }, 'Half-typed and misspelt searches are merged, and house numbers hidden. Area is read from the typed words. Tap a name to check OpenStreetMap, then add it there if it is missing.')),

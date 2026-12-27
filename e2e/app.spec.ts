@@ -116,6 +116,10 @@ test('owner dashboard: sign-in screen, then rider answers and usage', async ({ p
     visits: 40, by_day: [{ day: '2026-12-23', visits: 40 }], counts: { search_empty: 3, ride_go: 5, trip_planned: 8, no_trip: 2 }, trips: { found: 8, none: 2 },
     empty_searches: [{ q: 'south bopal', n: 3, visits: 2 }],
   }) }));
+  await page.route('**/rest/v1/rpc/admin_usage', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    today: 9, week: 31, month: 88, new_users: 12, by_day: [{ day: '2026-12-23', active: 9, new: 2 }], by_hour: [{ hour: 8, n: 14 }], by_weekday: [{ dow: 3, n: 20 }],
+    funnel: { opened: 40, searched: 20, planned: 10, rode: 5 },
+  }) }));
   await page.goto('/#/admin');
   await expect(page.getByText('Owner sign-in')).toBeVisible();
   // Coming back from the sign-in email: a fresh page load with a code, matching the secret this phone made.
@@ -127,6 +131,8 @@ test('owner dashboard: sign-in screen, then rider answers and usage', async ({ p
   await page.getByRole('button', { name: 'Usage' }).click();
   await expect(page.getByText('Searches that found nothing').first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'south bopal' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Active users', exact: true })).toBeVisible();
+  await expect(page.getByText('Started the ride (13%)')).toBeVisible();
 });
 
 test('owner dashboard refuses someone who is not the owner', async ({ page }) => {
