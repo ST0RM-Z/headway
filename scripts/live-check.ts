@@ -6,7 +6,7 @@
  * - the public bus-position call still answers (this also counts as activity, which stops the free database pausing)
  * Exits 1 with a list of what is wrong.
  */
-import { REPORTS_KEY, SERVICES } from '../src/config.ts';
+import { REPORTS_KEY, SERVICES } from '../src/services.ts';
 
 const WANT: [string, string][] = [
   ['x-content-type-options', 'nosniff'],
