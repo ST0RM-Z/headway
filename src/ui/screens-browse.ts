@@ -76,7 +76,7 @@ export function renderStop(tt: Timetable, id: string): HTMLElement {
   } } }, isSaved(stop.id) ? '★ Saved' : '☆ Save');
   return h('div', null, mapEl,
     h('section', { class: 'card pull' }, h('div', { class: 'row between' }, h('h2', null, stop.name), star),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: `#/go?f=${enc}` }, 'Directions from here'), h('a', { class: 'btn', href: `#/go?t=${enc}` }, 'Directions to here'))),
+      h('div', { class: 'row pair' }, h('a', { class: 'btn', href: `#/go?f=${enc}` }, 'Directions from here'), h('a', { class: 'btn', href: `#/go?t=${enc}` }, 'Directions to here'))),
     h('section', { class: 'card' }, h('h3', null, 'Next buses'), board, stamp));
 }
 

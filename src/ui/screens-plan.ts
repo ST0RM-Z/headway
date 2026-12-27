@@ -53,21 +53,24 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   if (!from_.get() && locationAsked()) void locate().then((res) => { if (res.ok && !gone && !from_.get() && !fromBox?.value) from_.set({ kind: 'gps', lat: res.at.lat, lon: res.at.lon, name: 'My location' }); });
 
   const today = dayNumToYmd(localParts(nowEpoch()).dayNum);
-  const walk = h('select', { 'aria-label': 'Longest walk to a stop' }, ...WALKS.map((w) => h('option', { value: String(w), selected: w === walkParam(r.q.get('w')) }, `Walk up to ${walkLabel(w)}`)));
+  const walk = h('select', { 'aria-label': 'Longest walk to a stop' }, ...WALKS.map((w) => h('option', { value: String(w), selected: w === walkParam(r.q.get('w')) }, `Up to ${walkLabel(w)}`)));
   const mode = h('select', { 'aria-label': 'When', on: { change: () => { when.hidden = mode.value !== 'at'; } } },
-    h('option', { value: 'now' }, 'Leave now'), h('option', { value: 'at' }, 'Leave at…'));
+    h('option', { value: 'now' }, 'Now'), h('option', { value: 'at' }, 'At a set time'));
   const date = h('input', { type: 'date', value: today, 'aria-label': 'Date' });
   const time = h('input', { type: 'time', value: '09:00', 'aria-label': 'Time' });
   const when = h('div', { class: 'row', hidden: true }, date, time);
 
-  const swap = h('button', { type: 'button', class: 'chip', 'aria-label': 'Swap start and destination', on: { click: () => {
+  const swap = h('button', { type: 'button', class: 'chip swap', 'aria-label': 'Swap start and destination', on: { click: () => {
     const a = from_.get(), b = to_.get();
     from_.set(b); to_.set(a);
-  } } }, '⇅ Swap');
+  } } }, '⇅');
+  const option = (text: string, select: HTMLElement): HTMLElement => h('div', { class: 'optrow' }, h('span', null, text), select);
 
-  return h('form', { class: 'card', on: { submit: (e) => { e.preventDefault(); go(); } } },
-    from_.el, h('div', { class: 'row end' }, swap), to_.el,
-    h('div', { class: 'row' }, mode, walk), when, chips,
+  return h('form', { class: 'plan', on: { submit: (e) => { e.preventDefault(); go(); } } },
+    h('h2', null, 'Plan a trip'),
+    h('div', { class: 'group' }, from_.el, h('div', { class: 'swaprow' }, swap), to_.el),
+    h('div', { class: 'group' }, option('Leave', mode), when, option('Walk', walk)),
+    chips,
     error,
     h('button', { class: 'btn primary', type: 'submit' }, 'Find trips'),
     h('p', { class: 'hint' }, 'Bus times are from the published schedule. Walking is a straight-line estimate.'),

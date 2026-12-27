@@ -46,7 +46,11 @@ function shell(active: string, body: Node): HTMLElement {
   );
 }
 
-function show(el: Node): void {
+let shownHash: string | null = null;
+function show(el: HTMLElement): void {
+  // Fade only when the rider moved to another screen, not when the same one redraws.
+  if (location.hash !== shownHash) el.querySelector('main')?.classList.add('enter');
+  shownHash = location.hash;
   clear(app);
   app.appendChild(el);
   window.scrollTo(0, 0);
