@@ -74,6 +74,9 @@ export type BuildReport = {
   stops: number;
   dropped: Record<string, number>;
   droppedTripIds: string[];
+  /** Trips that were kept after their times were corrected, by reason. */
+  adjusted: Record<string, number>;
+  adjustedTripIds: string[];
 };
 
 /** Build the compact timetable from the text of a GTFS feed. */
@@ -95,6 +98,8 @@ export function buildWire(files: Files, opts: BuildOptions): { wire: WireTimetab
 
   const dropped: Record<string, number> = {};
   const droppedIds: string[] = [];
+  const adjusted: Record<string, number> = {};
+  const adjustedIds: string[] = [];
   const drop = (reason: string, id: string) => {
     dropped[reason] = (dropped[reason] ?? 0) + 1;
     if (droppedIds.length < 20) droppedIds.push(`${id} (${reason})`);
@@ -240,14 +245,19 @@ export function buildWire(files: Files, opts: BuildOptions): { wire: WireTimetab
     const dep: number[] = [];
     let ok = true;
     let reason = '';
+    const fixes = new Set<string>();
     rows.forEach((r, i) => {
       const a = r.arr ?? (times[i] as number);
       const d = r.dep ?? (times[i] as number);
+      if (d < a) fixes.add('left-before-arriving');
       arr.push(a);
       dep.push(Math.max(a, d));
     });
     for (let i = 1; i < rows.length; i++) {
-      if ((arr[i] as number) < (dep[i - 1] as number)) arr[i] = dep[i - 1] as number; // clamp non-monotone
+      if ((arr[i] as number) < (dep[i - 1] as number)) {
+        arr[i] = dep[i - 1] as number; // clamp non-monotone
+        fixes.add('time-went-backwards');
+      }
       if ((dep[i] as number) < (arr[i] as number)) dep[i] = arr[i] as number;
       if ((arr[i] as number) - (dep[i - 1] as number) > maxStep) {
         ok = false;
@@ -261,6 +271,10 @@ export function buildWire(files: Files, opts: BuildOptions): { wire: WireTimetab
     if (!ok) {
       drop(reason, tid);
       continue;
+    }
+    for (const fix of fixes) {
+      adjusted[fix] = (adjusted[fix] ?? 0) + 1;
+      if (adjustedIds.length < 20) adjustedIds.push(`${tid} (${fix})`);
     }
     built.push({ trip, stops: rows.map((r) => r.stop), arr, dep });
   }
@@ -305,12 +319,15 @@ export function buildWire(files: Files, opts: BuildOptions): { wire: WireTimetab
   }
   patterns.sort((a, b) => a.r - b.r || a.h.localeCompare(b.h) || a.s.join().localeCompare(b.s.join()));
 
-  // service window = union of calendar ranges
-  const starts = wireServices.map((s) => ymdToDayNum(s.s));
-  const ends = wireServices.map((s) => ymdToDayNum(s.e));
-  const real = wireServices.map((s, i) => ({ i, s })).filter((x) => x.s.d !== '0000000');
-  const serviceStart = real.length ? Math.min(...real.map((x) => starts[x.i] as number)) : Math.min(...starts);
-  const serviceEnd = real.length ? Math.max(...real.map((x) => ends[x.i] as number)) : Math.max(...ends);
+  // service window: the weekly calendar ranges plus every date added by calendar_dates. Services that exist
+  // only in calendar_dates carry a placeholder range, which must not widen the window.
+  const weekly = wireServices.filter((x) => x.d !== '0000000');
+  const added = Object.entries(exceptions).filter(([, x]) => x.add.length > 0).map(([date]) => ymdToDayNum(date));
+  const starts = [...weekly.map((x) => ymdToDayNum(x.s)), ...added];
+  const ends = [...weekly.map((x) => ymdToDayNum(x.e)), ...added];
+  if (!starts.length) throw new Error('GTFS feed has no service dates: nothing would ever run');
+  const serviceStart = starts.reduce((a, b) => Math.min(a, b));
+  const serviceEnd = ends.reduce((a, b) => Math.max(a, b));
 
   const wire: WireTimetable = {
     v: 1,
@@ -324,5 +341,5 @@ export function buildWire(files: Files, opts: BuildOptions): { wire: WireTimetab
     exceptions,
     patterns,
   };
-  return { wire, report: { trips: built.length, patterns: patterns.length, stops: wireStops.length, dropped, droppedTripIds: droppedIds } };
+  return { wire, report: { trips: built.length, patterns: patterns.length, stops: wireStops.length, dropped, droppedTripIds: droppedIds, adjusted, adjustedTripIds: adjustedIds } };
 }
