@@ -1,3 +1,4 @@
+import { CITY } from '@city';
 import type { LatLon } from '../core/types.ts';
 import { AREA, SERVICES } from '../config.ts';
 
@@ -40,7 +41,7 @@ export async function searchPlaces(text: string, near?: LatLon | null): Promise<
   const timer = setTimeout(() => ctl.abort(), 6000);
   try {
     // Only a rounded position (about 1 km) is ever sent, and only to rank nearer places first.
-    const c = near && inArea(near) ? { lat: Math.round(near.lat * 100) / 100, lon: Math.round(near.lon * 100) / 100 } : { lat: 23.0225, lon: 72.5714 };
+    const c = near && inArea(near) ? { lat: Math.round(near.lat * 100) / 100, lon: Math.round(near.lon * 100) / 100 } : CITY.centre;
     const url = `${API}/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&lat=${c.lat}&lon=${c.lon}&bbox=${AREA.w},${AREA.s},${AREA.e},${AREA.n}`;
     const res = await fetch(url, { signal: ctl.signal });
     if (!res.ok) return [];

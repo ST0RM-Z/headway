@@ -1,3 +1,5 @@
+import { CITY } from '@city';
+
 /**
  * Every outside service Headway talks to, in one place. Each is replaceable: change the entry here
  * (and, for the geocoder, its response mapping in ui/geocode.ts) and nothing else in the app moves.
@@ -23,5 +25,5 @@ export const SERVICES = {
 /** Publishable key: safe to ship. It can only add a report and read a line summary; row-level security blocks everything else. */
 export const REPORTS_KEY = 'sb_publishable_5oc8VxwJyPrqRugjN3i0_Q_hbrorfui';
 
-/** Area the place searches are limited to: Ahmedabad and Gandhinagar. */
-export const AREA = { w: 72.3, s: 22.85, e: 72.85, n: 23.35 } as const;
+/** Area the place searches are limited to (see cities/). */
+export const AREA = CITY.bounds;

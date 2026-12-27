@@ -1,12 +1,14 @@
 // Checks a GTFS feed for the mistakes that quietly break a trip planner. Run before building data:
 //   npm run validate:gtfs -- <gtfs-folder>
 // It only reads the files; it never changes them.
+import { loadCity } from '../cities/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseTime, table, type Files } from './gtfs.ts';
 
-/** Ahmedabad and Gandhinagar, the same box the app searches in. */
-const AREA = { w: 72.3, s: 22.85, e: 72.85, n: 23.35 };
+/** The same box the app searches in. */
+const { city: CITY } = loadCity(process.env.CITY);
+const AREA = CITY.bounds;
 export type Finding = { level: 'error' | 'warning'; message: string };
 
 export function validateFeed(files: Files): Finding[] {
@@ -34,7 +36,7 @@ export function validateFeed(files: Files): Finding[] {
   for (const r of stops.rows) {
     const id = r[stops.col('stop_id')]!, lat = Number(r[stops.col('stop_lat')]), lon = Number(r[stops.col('stop_lon')]);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) { err(`stop ${id}: latitude or longitude is not a number`); continue; }
-    if (lat < AREA.s || lat > AREA.n || lon < AREA.w || lon > AREA.e) warn(`stop ${id} (${r[stops.col('stop_name')]}) is outside Ahmedabad and Gandhinagar`);
+    if (lat < AREA.s || lat > AREA.n || lon < AREA.w || lon > AREA.e) warn(`stop ${id} (${r[stops.col('stop_name')]}) is outside ${CITY.coverage}`);
     if (!r[stops.col('stop_name')]?.trim()) err(`stop ${id}: no name`);
   }
 

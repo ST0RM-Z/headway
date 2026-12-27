@@ -1,3 +1,4 @@
+import { CITY } from '@city';
 import type { Timetable } from '../core/types.ts';
 import { clear, h } from './dom.ts';
 import { placeLatLon, placePicker, type Place } from './place.ts';
@@ -22,7 +23,7 @@ export function placesCard(tt: Timetable, session: () => Promise<Who | null>): H
     msg.textContent = '';
     const name = p.name === 'My location' ? `My ${label.toLowerCase()}` : p.name;
     const res = await saveSavedPlace(s, { kind, name, lat: at.lat, lon: at.lon });
-    if (res === 'outside') { msg.textContent = 'Saved places must be in the Ahmedabad area (including Gandhinagar).'; return; }
+    if (res === 'outside') { msg.textContent = `Saved places must be in the ${CITY.coverageArea}.`; return; }
     if (res === 'error') { msg.textContent = 'Could not save. Check your connection and try again.'; return; }
     editing = null;
     await reload();

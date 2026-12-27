@@ -1,3 +1,4 @@
+import { CITY } from '@city';
 import { SERVICES } from '../config.ts';
 import { h } from './dom.ts';
 
@@ -6,8 +7,8 @@ export function renderAbout(): HTMLElement {
   const svc = [SERVICES.mapStyle, SERVICES.photon, SERVICES.nominatim];
   return h('div', { class: 'about' },
     h('section', { class: 'card' },
-      h('h2', null, 'Made in Ahmedabad'),
-      h('p', null, 'Headway is a free trip planner for Ahmedabad buses, BRTS and metro, built in India by an independent developer. It is not run by the bus operators or the city.'),
+      h('h2', null, `Made in ${CITY.name}`),
+      h('p', null, CITY.aboutText),
       h('p', null, 'Our rule: you should always know what to do next and be able to trust it, even with no signal. So we never show a scheduled time as live.')),
     h('section', { class: 'card' },
       h('h3', null, 'What runs on your phone'),
