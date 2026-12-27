@@ -64,7 +64,10 @@ export function lastKnownFix(): LatLon | null {
   return lastFix;
 }
 
-export type Picker = { el: HTMLElement; get: () => Place | null; set: (p: Place | null) => void };
+/** `avoid` takes what the other end of the trip holds, so the same choice is not offered at both ends. */
+export type Picker = { el: HTMLElement; get: () => Place | null; set: (p: Place | null) => void; avoid: (other: Place | null) => void };
+
+const isMyLocation = (p: Place | null): boolean => p?.kind === 'gps' && p.name === 'My location';
 
 /** A one-tap choice shown above the box, such as a rider's saved Home. Loaded after the picker is on screen. */
 export type Shortcut = { label: string; place: Place };
@@ -101,7 +104,7 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
   const reported = new Set<string>();
   const refresh = (): void => {
     const text = input.value.trim();
-    if (value && input.value !== value.name) value = null; // typing again discards the earlier choice
+    if (value && input.value !== value.name) { value = null; onChange(); } // typing again discards the earlier choice
     clear(list);
     const id = ++seq;
     if (!text) { list.hidden = true; return; }
@@ -164,10 +167,18 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
   if (value) input.value = value.name;
 
   const quick = h('div', { class: 'row quick', hidden: true });
+  let taken: Place | null = null;
+  let offered: { place: Place; button: HTMLElement }[] = [];
+  const avoid = (other: Place | null): void => {
+    taken = other;
+    gps.hidden = isMyLocation(taken);
+    for (const o of offered) o.button.hidden = taken !== null && encodePlace(o.place) === encodePlace(taken);
+    quick.hidden = offered.every((o) => o.button.hidden);
+  };
   if (shortcuts) void shortcuts().then((rows) => {
-    if (rows.length === 0) return;
-    for (const r of rows) quick.appendChild(h('button', { type: 'button', class: 'chip', on: { click: () => choose(r.place) } }, r.label));
-    quick.hidden = false;
+    offered = rows.map((r) => ({ place: r.place, button: h('button', { type: 'button', class: 'chip', on: { click: () => choose(r.place) } }, r.label) }));
+    quick.append(...offered.map((o) => o.button));
+    avoid(taken);
   }).catch(() => undefined);
   const el = h('div', { class: 'picker' }, quick, input, list, h('div', { class: 'row' }, gps, pin), note);
   // Typed text with no tapped suggestion counts as the best match, so Enter never dead-ends.
@@ -176,5 +187,5 @@ export function placePicker(tt: Timetable, label: string, initial: Place | null,
     const top = input.value.trim() ? searchStopIndices(tt, input.value.trim(), 1, lastFix ?? undefined)[0] : undefined;
     return top ? { kind: 'stop', id: top.stop.id, name: top.stop.name } : null;
   };
-  return { el, get, set: (p) => { value = p; input.value = p?.name ?? ''; } };
+  return { el, get, set: (p) => { value = p; input.value = p?.name ?? ''; onChange(); }, avoid };
 }

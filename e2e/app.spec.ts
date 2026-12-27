@@ -659,3 +659,23 @@ test('account: when Google is not switched on, say so instead of showing an erro
   await expect(page.getByText('Sign-in is not switched on yet')).toBeVisible();
   expect(page.url()).toContain('/#/account');
 });
+
+test('"Use my location" is offered at one end of a trip only', async ({ browser }) => {
+  const ctx = await browser.newContext({ geolocation: { latitude: 23.0486, longitude: 72.5337 }, permissions: ['geolocation'] });
+  await ctx.route('**/*.supabase.co/**', fakeBackend);
+  const page = await ctx.newPage();
+  await page.goto('/#/go');
+  const ends = page.locator('.picker');
+  const gps = (i: number) => ends.nth(i).getByRole('button', { name: 'Use my location' });
+  await gps(0).click();
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('My location');
+  await expect(gps(1)).toBeHidden();
+  // Swapping moves the choice, so the button moves too.
+  await page.getByRole('button', { name: 'Swap start and destination' }).click();
+  await expect(gps(0)).toBeHidden();
+  await expect(gps(1)).toBeVisible();
+  // Typing something else frees it again.
+  await page.getByLabel('To', { exact: true }).fill('nav');
+  await expect(gps(0)).toBeVisible();
+  await ctx.close();
+});
