@@ -3,7 +3,7 @@ import type { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Itinerary, LatLon, Timetable } from '../core/types.ts';
 import { SERVICES } from '../config.ts';
-import { isDaylight } from '../core/sun.ts';
+import { isDarkNow } from './theme.ts';
 import { startEffects } from './map-effects.ts';
 import { fetchWeather, SKY_LABEL } from './weather.ts';
 
@@ -24,8 +24,7 @@ const EMPTY = { type: 'FeatureCollection', features: [] } as const;
 /** Creates a map in `el`, or resolves null when it cannot (no WebGL, offline first load, library failed). */
 export async function createMap(el: HTMLElement, center: LatLon = CITY_CENTRE, zoom = 12, interactive = true, effects = false): Promise<MapView | null> {
   try {
-    // A dark map inside a light screen is a harsh block, so it goes dark only after sunset on a phone set to dark mode.
-    const night = (): boolean => window.matchMedia('(prefers-color-scheme: dark)').matches && !isDaylight(Date.now(), center.lat, center.lon);
+    const night = isDarkNow;
     const dark = night();
     const canvas = document.createElement('canvas');
     if (!(canvas.getContext('webgl2') || canvas.getContext('webgl'))) return null;
@@ -60,8 +59,8 @@ export async function createMap(el: HTMLElement, center: LatLon = CITY_CENTRE, z
     map.addSource('user', { type: 'geojson', data: EMPTY as never });
     map.addLayer({ id: 'user-halo', type: 'circle', source: 'user', paint: { 'circle-radius': 16, 'circle-color': '#1a73e8', 'circle-opacity': 0.18 } });
     map.addLayer({ id: 'user-dot', type: 'circle', source: 'user', paint: { 'circle-radius': 6.5, 'circle-color': '#1a73e8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
-    // When the sun rises or sets while the map is open, start the screen again so it picks the other style.
-    const themeTimer = setInterval(() => { if (night() !== dark) window.dispatchEvent(new HashChangeEvent('hashchange')); }, 5 * 60 * 1000);
+    // When the theme changes while the map is open, start the screen again so it picks the other style.
+    const themeTimer = setInterval(() => { if (night() !== dark) window.dispatchEvent(new HashChangeEvent('hashchange')); }, 60 * 1000);
     let stopFx: (() => void) | null = null;
     let chip: HTMLElement | null = null;
     let gone = false;
