@@ -6,7 +6,7 @@ import { track } from './analytics.ts';
 import { badge, modeChips, modesIn, parseModes, routeColor, stopHref } from './format.ts';
 import { MODE_LABEL, type Mode } from '../core/types.ts';
 import type { HashRoute } from './lifecycle.ts';
-import { decodePlace, encodePlace, locate, placeLatLon, placePicker, type Place, type Shortcut } from './place.ts';
+import { decodePlace, encodePlace, locate, placeLatLon, placePicker, type Picker, type Shortcut } from './place.ts';
 import { signedIn, token } from './account.ts';
 import { locationAsked } from './location-ask.ts';
 import { KINDS, listSavedPlaces } from './saved-places.ts';
@@ -42,8 +42,10 @@ export function renderPlan(tt: Timetable, r: HashRoute): HTMLElement {
   // One request for both boxes, and none at all when nobody is signed in.
   let mine: Promise<Shortcut[]> | null = null;
   const shortcuts = (): Promise<Shortcut[]> => (mine ??= signedIn() ? token().then((s) => (s ? listSavedPlaces(s) : [])).then((rows) => rows.map((p) => ({ label: KINDS.find((k) => k.id === p.kind)!.label, place: { kind: 'gps' as const, lat: p.lat, lon: p.lon, name: p.name } }))) : Promise.resolve([]));
-  const from_ = placePicker(tt, 'From', decodePlace(tt, r.q.get('f')), () => { error.textContent = ''; }, shortcuts);
-  const to_ = placePicker(tt, 'To', decodePlace(tt, r.q.get('t')), () => { error.textContent = ''; }, shortcuts);
+  const changed = (): void => { error.textContent = ''; from_.avoid(to_.get()); to_.avoid(from_.get()); };
+  const from_: Picker = placePicker(tt, 'From', decodePlace(tt, r.q.get('f')), () => changed(), shortcuts);
+  const to_: Picker = placePicker(tt, 'To', decodePlace(tt, r.q.get('t')), () => changed(), shortcuts);
+  changed();
   // Start from where the rider is, unless a From came in the link. A blocked or slow location just leaves the box empty.
   const fromBox = from_.el.querySelector('input');
   let gone = false;
